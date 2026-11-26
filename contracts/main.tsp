@@ -448,7 +448,7 @@ enum PhenomenonStatus {
 }
 
 @doc("""
-  How a characteristic or a category option is referred to by reports and by the
+  How a characteristic or a choice option is referred to by reports and by the
   weighting function. Lowercase letters, digits and underscores, starting with a letter.
   It never changes once saved.
   """)
@@ -505,17 +505,17 @@ model BooleanCharacteristic {
 }
 
 @doc("One of a closed list of options. In the weighting function it counts as the chosen option's weight.")
-model CategoryCharacteristic {
-  type: "category";
+model ChoiceCharacteristic {
+  type: "choice";
   ...CharacteristicFields;
 
   @doc("The options, in the order they are offered. At least one must not be retired.")
   @minItems(1)
-  options: CategoryOption[];
+  options: ChoiceOption[];
 }
 
-@doc("One option of a category characteristic.")
-model CategoryOption {
+@doc("One option of a choice characteristic.")
+model ChoiceOption {
   key: CharacteristicKey;
 
   @minLength(1)
@@ -554,7 +554,7 @@ model DateCharacteristic {
 union Characteristic {
   number: NumberCharacteristic,
   boolean: BooleanCharacteristic,
-  category: CategoryCharacteristic,
+  choice: ChoiceCharacteristic,
   text: TextCharacteristic,
   date: DateCharacteristic,
 }
@@ -587,7 +587,7 @@ enum AggregateFunction {
 
 @doc("""
   A value computed from the reports located in the region. The characteristic must be a
-  number, yes/no or category characteristic that is not retired.
+  number, yes/no or choice characteristic that is not retired.
   """)
 model WeightingAggregate {
   kind: "aggregate";
@@ -707,11 +707,11 @@ model PhenomenonStatusChange {
   `/characteristics/2/options/0` or `/weightingFunction/left/right`:
   
   - `duplicate_characteristic_key`: two characteristics share a key.
-  - `duplicate_category_option_key`: two options of one category share a key.
-  - `category_without_options`: every option of a category is retired.
+  - `duplicate_choice_option_key`: two options of one choice characteristic share a key.
+  - `choice_without_options`: every option of a choice characteristic is retired.
   - `invalid_number_range`: `minimum` is greater than `maximum`.
   - `characteristic_removed`: a saved characteristic is missing. Retire it instead.
-  - `category_option_removed`: a saved option is missing. Retire it instead.
+  - `choice_option_removed`: a saved option is missing. Retire it instead.
   - `characteristic_type_changed`: a saved characteristic has a different type.
   - `unknown_characteristic`: the function refers to a key no characteristic has.
   - `characteristic_retired`: the function uses a retired characteristic.
@@ -844,7 +844,7 @@ scalar IncidentReportId extends int32;
 
 @doc("""
   The value a report gives one characteristic, by the characteristic's type: a number for
-  `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
+  `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
   the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
   """)
 union CharacteristicValue {
@@ -916,8 +916,8 @@ model IncidentReportPage {
     whole number has decimals, a text is empty, or a date is not a valid `YYYY-MM-DD`.
   - `number_out_of_range`: a number is below the minimum or above the maximum.
   - `text_too_long`: a text is longer than the characteristic's maximum length.
-  - `unknown_category_option`: no option of the category has that key.
-  - `category_option_retired`: the option is retired and takes no new reports.
+  - `unknown_choice_option`: no option of the choice characteristic has that key.
+  - `choice_option_retired`: the option is retired and takes no new reports.
   """)
 namespace IncidentReports {
   @doc("""

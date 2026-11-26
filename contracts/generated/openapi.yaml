@@ -1299,74 +1299,12 @@ components:
             A retired characteristic is kept on the reports that already carry it, but new
             reports do not carry it and the weighting function cannot use it.
       description: Yes or no. In the weighting function, yes counts as 1 and no as 0.
-    CategoryCharacteristic:
-      type: object
-      required:
-        - type
-        - key
-        - label
-        - required
-        - retired
-        - options
-      properties:
-        type:
-          type: string
-          enum:
-            - category
-        key:
-          $ref: '#/components/schemas/CharacteristicKey'
-        label:
-          type: string
-          minLength: 1
-          maxLength: 100
-          description: What a person filing a report sees.
-        description:
-          type: string
-          maxLength: 500
-          description: Help shown next to the field when filing a report.
-        required:
-          type: boolean
-          description: Whether a new report must carry a value for it.
-        retired:
-          type: boolean
-          description: |-
-            A retired characteristic is kept on the reports that already carry it, but new
-            reports do not carry it and the weighting function cannot use it.
-        options:
-          type: array
-          items:
-            $ref: '#/components/schemas/CategoryOption'
-          minItems: 1
-          description: The options, in the order they are offered. At least one must not be retired.
-      description: One of a closed list of options. In the weighting function it counts as the chosen option's weight.
-    CategoryOption:
-      type: object
-      required:
-        - key
-        - label
-        - weight
-        - retired
-      properties:
-        key:
-          $ref: '#/components/schemas/CharacteristicKey'
-        label:
-          type: string
-          minLength: 1
-          maxLength: 100
-        weight:
-          type: number
-          format: double
-          description: What the option counts as in the weighting function.
-        retired:
-          type: boolean
-          description: A retired option is kept on existing reports but not offered for new ones.
-      description: One option of a category characteristic.
     Characteristic:
       type: object
       oneOf:
         - $ref: '#/components/schemas/NumberCharacteristic'
         - $ref: '#/components/schemas/BooleanCharacteristic'
-        - $ref: '#/components/schemas/CategoryCharacteristic'
+        - $ref: '#/components/schemas/ChoiceCharacteristic'
         - $ref: '#/components/schemas/TextCharacteristic'
         - $ref: '#/components/schemas/DateCharacteristic'
       discriminator:
@@ -1374,7 +1312,7 @@ components:
         mapping:
           number: '#/components/schemas/NumberCharacteristic'
           boolean: '#/components/schemas/BooleanCharacteristic'
-          category: '#/components/schemas/CategoryCharacteristic'
+          choice: '#/components/schemas/ChoiceCharacteristic'
           text: '#/components/schemas/TextCharacteristic'
           date: '#/components/schemas/DateCharacteristic'
       description: |-
@@ -1412,7 +1350,7 @@ components:
       type: string
       pattern: ^[a-z][a-z0-9_]{0,39}$
       description: |-
-        How a characteristic or a category option is referred to by reports and by the
+        How a characteristic or a choice option is referred to by reports and by the
         weighting function. Lowercase letters, digits and underscores, starting with a letter.
         It never changes once saved.
       examples:
@@ -1425,8 +1363,70 @@ components:
         - type: string
       description: |-
         The value a report gives one characteristic, by the characteristic's type: a number for
-        `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
+        `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
         the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
+    ChoiceCharacteristic:
+      type: object
+      required:
+        - type
+        - key
+        - label
+        - required
+        - retired
+        - options
+      properties:
+        type:
+          type: string
+          enum:
+            - choice
+        key:
+          $ref: '#/components/schemas/CharacteristicKey'
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: What a person filing a report sees.
+        description:
+          type: string
+          maxLength: 500
+          description: Help shown next to the field when filing a report.
+        required:
+          type: boolean
+          description: Whether a new report must carry a value for it.
+        retired:
+          type: boolean
+          description: |-
+            A retired characteristic is kept on the reports that already carry it, but new
+            reports do not carry it and the weighting function cannot use it.
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChoiceOption'
+          minItems: 1
+          description: The options, in the order they are offered. At least one must not be retired.
+      description: One of a closed list of options. In the weighting function it counts as the chosen option's weight.
+    ChoiceOption:
+      type: object
+      required:
+        - key
+        - label
+        - weight
+        - retired
+      properties:
+        key:
+          $ref: '#/components/schemas/CharacteristicKey'
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+        weight:
+          type: number
+          format: double
+          description: What the option counts as in the weighting function.
+        retired:
+          type: boolean
+          description: A retired option is kept on existing reports but not offered for new ones.
+      description: One option of a choice characteristic.
     DateCharacteristic:
       type: object
       required:
@@ -2227,7 +2227,7 @@ components:
           description: The characteristic to aggregate. Required for every function but `count`, which takes none.
       description: |-
         A value computed from the reports located in the region. The characteristic must be a
-        number, yes/no or category characteristic that is not retired.
+        number, yes/no or choice characteristic that is not retired.
     WeightingBlank:
       type: object
       required:

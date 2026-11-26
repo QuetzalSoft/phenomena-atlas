@@ -496,45 +496,11 @@ export interface components {
              */
             retired: boolean;
         };
-        /** @description One of a closed list of options. In the weighting function it counts as the chosen option's weight. */
-        CategoryCharacteristic: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "category";
-            key: components["schemas"]["CharacteristicKey"];
-            /** @description What a person filing a report sees. */
-            label: string;
-            /** @description Help shown next to the field when filing a report. */
-            description?: string;
-            /** @description Whether a new report must carry a value for it. */
-            required: boolean;
-            /**
-             * @description A retired characteristic is kept on the reports that already carry it, but new
-             *     reports do not carry it and the weighting function cannot use it.
-             */
-            retired: boolean;
-            /** @description The options, in the order they are offered. At least one must not be retired. */
-            options: components["schemas"]["CategoryOption"][];
-        };
-        /** @description One option of a category characteristic. */
-        CategoryOption: {
-            key: components["schemas"]["CharacteristicKey"];
-            label: string;
-            /**
-             * Format: double
-             * @description What the option counts as in the weighting function.
-             */
-            weight: number;
-            /** @description A retired option is kept on existing reports but not offered for new ones. */
-            retired: boolean;
-        };
         /**
          * @description One field that every incident report of a phenomenon carries. Its key and its type
          *     never change once saved.
          */
-        Characteristic: components["schemas"]["NumberCharacteristic"] | components["schemas"]["BooleanCharacteristic"] | components["schemas"]["CategoryCharacteristic"] | components["schemas"]["TextCharacteristic"] | components["schemas"]["DateCharacteristic"];
+        Characteristic: components["schemas"]["NumberCharacteristic"] | components["schemas"]["BooleanCharacteristic"] | components["schemas"]["ChoiceCharacteristic"] | components["schemas"]["TextCharacteristic"] | components["schemas"]["DateCharacteristic"];
         /** @description What every characteristic has, whatever its type. */
         CharacteristicFields: {
             key: components["schemas"]["CharacteristicKey"];
@@ -551,7 +517,7 @@ export interface components {
             retired: boolean;
         };
         /**
-         * @description How a characteristic or a category option is referred to by reports and by the
+         * @description How a characteristic or a choice option is referred to by reports and by the
          *     weighting function. Lowercase letters, digits and underscores, starting with a letter.
          *     It never changes once saved.
          * @example victims
@@ -559,10 +525,44 @@ export interface components {
         CharacteristicKey: string;
         /**
          * @description The value a report gives one characteristic, by the characteristic's type: a number for
-         *     `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
+         *     `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
          *     the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
          */
         CharacteristicValue: number | boolean | string;
+        /** @description One of a closed list of options. In the weighting function it counts as the chosen option's weight. */
+        ChoiceCharacteristic: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "choice";
+            key: components["schemas"]["CharacteristicKey"];
+            /** @description What a person filing a report sees. */
+            label: string;
+            /** @description Help shown next to the field when filing a report. */
+            description?: string;
+            /** @description Whether a new report must carry a value for it. */
+            required: boolean;
+            /**
+             * @description A retired characteristic is kept on the reports that already carry it, but new
+             *     reports do not carry it and the weighting function cannot use it.
+             */
+            retired: boolean;
+            /** @description The options, in the order they are offered. At least one must not be retired. */
+            options: components["schemas"]["ChoiceOption"][];
+        };
+        /** @description One option of a choice characteristic. */
+        ChoiceOption: {
+            key: components["schemas"]["CharacteristicKey"];
+            label: string;
+            /**
+             * Format: double
+             * @description What the option counts as in the weighting function.
+             */
+            weight: number;
+            /** @description A retired option is kept on existing reports but not offered for new ones. */
+            retired: boolean;
+        };
         /** @description A calendar date. Recorded with the report, but not usable in the weighting function. */
         DateCharacteristic: {
             /**
@@ -979,7 +979,7 @@ export interface components {
         };
         /**
          * @description A value computed from the reports located in the region. The characteristic must be a
-         *     number, yes/no or category characteristic that is not retired.
+         *     number, yes/no or choice characteristic that is not retired.
          */
         WeightingAggregate: {
             /**

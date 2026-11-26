@@ -1,0 +1,1178 @@
+From 390b11ba78ae4561082aaba63247266572775506 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 17:30:18 -0600
+Subject: [PATCH] feat(contract): group phenomena in categories
+
+Categories are a closed list that admins keep. Every published or
+archived phenomenon refers to one by id; a draft may have none yet.
+Anyone can list them. Names are unique ignoring case, accents and
+repeated spaces.
+
+On an update, an omitted categoryId keeps the current category and
+null clears it, following ADR 0015. Recorded in ADR 0019, with the
+glossary and the permission matrix updated.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01DX9DAq2zN7Tv5najVALzev
+---
+ contracts/generated/openapi.yaml             | 310 ++++++++++++++++-
+ contracts/generated/types.d.ts               | 344 ++++++++++++++++++-
+ contracts/main.tsp                           | 150 +++++++-
+ docs/adr/0012-configurable-phenomena.md      |   2 +-
+ docs/adr/0015-phenomenon-refresh-interval.md |   2 +-
+ docs/adr/0019-phenomenon-categories.md       |  90 +++++
+ docs/domain.md                               |  15 +-
+ docs/roles.md                                |   2 +
+ 8 files changed, 899 insertions(+), 16 deletions(-)
+ create mode 100644 docs/adr/0019-phenomenon-categories.md
+
+diff --git a/contracts/generated/openapi.yaml b/contracts/generated/openapi.yaml
+index 43d95e2..e3a3f43 100644
+--- a/contracts/generated/openapi.yaml
++++ b/contracts/generated/openapi.yaml
+@@ -8,9 +8,9 @@ info:
+     to the database directly.
+ 
+     Before 1.0.0 the contract covers accounts and roles, the municipalities and region
+-    partition of the metropolitan area, the definition of phenomena: their
+-    characteristics and their weighting function, and the incident reports filed about
+-    them.
++    partition of the metropolitan area, the categories phenomena are grouped in, the
++    definition of phenomena: their characteristics and their weighting function, and the
++    incident reports filed about them.
+ tags: []
+ paths:
+   /accounts:
+@@ -409,6 +409,199 @@ paths:
+               required:
+                 - role
+       x-minimum-role: admin
++  /categories:
++    get:
++      operationId: Categories_listCategories
++      summary: List categories.
++      description: |-
++        Lists every category by name. Public, so that a map can offer them to anyone. It says
++        nothing about the phenomena in each category, so it reveals no draft.
++      parameters: []
++      responses:
++        '200':
++          description: The request has succeeded.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/CategoryList'
++      security:
++        - {}
++        - BearerAuth: []
++    post:
++      operationId: Categories_createCategory
++      summary: Create a category.
++      description: Creates a category.
++      parameters: []
++      responses:
++        '201':
++          description: The request has succeeded and a new resource has been created as a result.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Category'
++        '400':
++          description: The request does not match the contract. `details` lists what was wrong.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '401':
++          description: The access token is missing, invalid or expired.
++          headers:
++            WWW-Authenticate:
++              required: true
++              schema:
++                type: string
++                enum:
++                  - Bearer
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '403':
++          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '409':
++          description: |-
++            The request conflicts with the current state of the resource: it changed since the
++            version the request was based on, or the value asked for is already taken.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/CategoryDefinition'
++      x-minimum-role: admin
++  /categories/{categoryId}:
++    put:
++      operationId: Categories_updateCategory
++      summary: Change a category.
++      description: |-
++        Renames a category or changes its description. Every phenomenon in it shows the new
++        name, because phenomena refer to it by id. An unknown category answers 404 with the
++        code `category_not_found`.
++      parameters:
++        - name: categoryId
++          in: path
++          required: true
++          schema:
++            $ref: '#/components/schemas/CategoryId'
++      responses:
++        '200':
++          description: The request has succeeded.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Category'
++        '400':
++          description: The request does not match the contract. `details` lists what was wrong.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '401':
++          description: The access token is missing, invalid or expired.
++          headers:
++            WWW-Authenticate:
++              required: true
++              schema:
++                type: string
++                enum:
++                  - Bearer
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '403':
++          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '404':
++          description: The resource does not exist.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '409':
++          description: |-
++            The request conflicts with the current state of the resource: it changed since the
++            version the request was based on, or the value asked for is already taken.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++      requestBody:
++        required: true
++        content:
++          application/json:
++            schema:
++              $ref: '#/components/schemas/CategoryDefinition'
++      x-minimum-role: admin
++    delete:
++      operationId: Categories_deleteCategory
++      summary: Delete a category.
++      description: |-
++        Deletes a category that no phenomenon uses, whatever the phenomenon's status. One in use
++        answers 409 with the code `category_in_use`; an unknown one answers 404 with the code
++        `category_not_found`.
++      parameters:
++        - name: categoryId
++          in: path
++          required: true
++          schema:
++            $ref: '#/components/schemas/CategoryId'
++      responses:
++        '204':
++          description: 'There is no content to send for this request, but the headers may be useful. '
++        '400':
++          description: The request does not match the contract. `details` lists what was wrong.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '401':
++          description: The access token is missing, invalid or expired.
++          headers:
++            WWW-Authenticate:
++              required: true
++              schema:
++                type: string
++                enum:
++                  - Bearer
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '403':
++          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '404':
++          description: The resource does not exist.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++        '409':
++          description: |-
++            The request conflicts with the current state of the resource: it changed since the
++            version the request was based on, or the value asked for is already taken.
++          content:
++            application/json:
++              schema:
++                $ref: '#/components/schemas/Error'
++      x-minimum-role: admin
+   /health:
+     get:
+       operationId: getHealth
+@@ -906,6 +1099,7 @@ paths:
+         back to draft. Errors:
+ 
+         - 400 `incomplete_weighting_function`: publishing a function with a blank.
++        - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+         - 409 `invalid_status_transition`: any other change of status.
+         - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
+       parameters:
+@@ -1299,6 +1493,72 @@ components:
+             A retired characteristic is kept on the reports that already carry it, but new
+             reports do not carry it and the weighting function cannot use it.
+       description: Yes or no. In the weighting function, yes counts as 1 and no as 0.
++    Category:
++      type: object
++      required:
++        - id
++        - name
++        - description
++        - createdAt
++        - updatedAt
++      properties:
++        id:
++          $ref: '#/components/schemas/CategoryId'
++        name:
++          type: string
++          minLength: 1
++          maxLength: 100
++          pattern: \S
++          description: |-
++            Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
++            the same name. Saved with leading and trailing spaces removed and every run of spaces
++            inside it reduced to one.
++        description:
++          type: string
++          maxLength: 500
++          description: What the phenomena of the category have in common. May be empty.
++        createdAt:
++          type: string
++          format: date-time
++        updatedAt:
++          type: string
++          format: date-time
++      description: A group of phenomena that a map can show together, one layer per phenomenon.
++    CategoryDefinition:
++      type: object
++      required:
++        - name
++        - description
++      properties:
++        name:
++          type: string
++          minLength: 1
++          maxLength: 100
++          pattern: \S
++          description: |-
++            Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
++            the same name. Saved with leading and trailing spaces removed and every run of spaces
++            inside it reduced to one.
++        description:
++          type: string
++          maxLength: 500
++          description: What the phenomena of the category have in common. May be empty.
++      description: What an admin defines about a category.
++    CategoryId:
++      type: integer
++      format: int32
++      minimum: 1
++      description: A category's id. Assigned by the API, never changed and never reused.
++    CategoryList:
++      type: object
++      required:
++        - items
++      properties:
++        items:
++          type: array
++          items:
++            $ref: '#/components/schemas/Category'
++      description: Every category, by name.
+     Characteristic:
+       type: object
+       oneOf:
+@@ -1918,6 +2178,11 @@ components:
+           description: The fields every incident report carries, in the order they are shown. Keys are unique.
+         weightingFunction:
+           $ref: '#/components/schemas/WeightingExpression'
++        categoryId:
++          $ref: '#/components/schemas/CategoryId'
++          description: |-
++            The category the phenomenon belongs to. A draft may have none; a published or archived
++            phenomenon always has one.
+         refreshIntervalMinutes:
+           $ref: '#/components/schemas/RefreshIntervalMinutes'
+           description: A new phenomenon starts with 60.
+@@ -1965,12 +2230,19 @@ components:
+           description: The fields every incident report carries, in the order they are shown. Keys are unique.
+         weightingFunction:
+           $ref: '#/components/schemas/WeightingExpression'
++        categoryId:
++          anyOf:
++            - $ref: '#/components/schemas/CategoryId'
++            - type: 'null'
++          description: |-
++            Omitted: the current category is kept, so a client that does not know this field cannot
++            clear it. `null`: the phenomenon is left without a category, which only a draft may be.
+         refreshIntervalMinutes:
+           $ref: '#/components/schemas/RefreshIntervalMinutes'
+           description: 'Omitted: the current interval is kept, so a client that does not know this field cannot reset it.'
+       description: |-
+         A new definition for an existing phenomenon. It replaces the previous one as a whole,
+-        except that an omitted refreshIntervalMinutes keeps its current value.
++        except that an omitted categoryId or refreshIntervalMinutes keeps its current value.
+     PhenomenonDefinition:
+       type: object
+       required:
+@@ -1995,7 +2267,37 @@ components:
+           description: The fields every incident report carries, in the order they are shown. Keys are unique.
+         weightingFunction:
+           $ref: '#/components/schemas/WeightingExpression'
++        categoryId:
++          $ref: '#/components/schemas/CategoryId'
++          description: |-
++            The category the phenomenon belongs to. A draft may have none; a published or archived
++            phenomenon always has one.
+       description: What an admin defines about a phenomenon.
++    PhenomenonDefinitionFields:
++      type: object
++      required:
++        - name
++        - description
++        - characteristics
++        - weightingFunction
++      properties:
++        name:
++          type: string
++          minLength: 1
++          maxLength: 200
++        description:
++          type: string
++          maxLength: 2000
++          description: What the phenomenon is and what its map shows.
++        characteristics:
++          type: array
++          items:
++            $ref: '#/components/schemas/Characteristic'
++          maxItems: 50
++          description: The fields every incident report carries, in the order they are shown. Keys are unique.
++        weightingFunction:
++          $ref: '#/components/schemas/WeightingExpression'
++      description: What an admin defines about a phenomenon, but its category.
+     PhenomenonId:
+       type: integer
+       format: int32
+diff --git a/contracts/generated/types.d.ts b/contracts/generated/types.d.ts
+index 19f580c..8de9feb 100644
+--- a/contracts/generated/types.d.ts
++++ b/contracts/generated/types.d.ts
+@@ -144,6 +144,59 @@ export interface paths {
+         patch?: never;
+         trace?: never;
+     };
++    "/categories": {
++        parameters: {
++            query?: never;
++            header?: never;
++            path?: never;
++            cookie?: never;
++        };
++        /**
++         * List categories.
++         * @description Lists every category by name. Public, so that a map can offer them to anyone. It says
++         *     nothing about the phenomena in each category, so it reveals no draft.
++         */
++        get: operations["Categories_listCategories"];
++        put?: never;
++        /**
++         * Create a category.
++         * @description Creates a category.
++         */
++        post: operations["Categories_createCategory"];
++        delete?: never;
++        options?: never;
++        head?: never;
++        patch?: never;
++        trace?: never;
++    };
++    "/categories/{categoryId}": {
++        parameters: {
++            query?: never;
++            header?: never;
++            path?: never;
++            cookie?: never;
++        };
++        get?: never;
++        /**
++         * Change a category.
++         * @description Renames a category or changes its description. Every phenomenon in it shows the new
++         *     name, because phenomena refer to it by id. An unknown category answers 404 with the
++         *     code `category_not_found`.
++         */
++        put: operations["Categories_updateCategory"];
++        post?: never;
++        /**
++         * Delete a category.
++         * @description Deletes a category that no phenomenon uses, whatever the phenomenon's status. One in use
++         *     answers 409 with the code `category_in_use`; an unknown one answers 404 with the code
++         *     `category_not_found`.
++         */
++        delete: operations["Categories_deleteCategory"];
++        options?: never;
++        head?: never;
++        patch?: never;
++        trace?: never;
++    };
+     "/health": {
+         parameters: {
+             query?: never;
+@@ -316,6 +369,7 @@ export interface paths {
+          *     back to draft. Errors:
+          *
+          *     - 400 `incomplete_weighting_function`: publishing a function with a blank.
++         *     - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+          *     - 409 `invalid_status_transition`: any other change of status.
+          *     - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
+          */
+@@ -496,6 +550,42 @@ export interface components {
+              */
+             retired: boolean;
+         };
++        /** @description A group of phenomena that a map can show together, one layer per phenomenon. */
++        Category: {
++            id: components["schemas"]["CategoryId"];
++            /**
++             * @description Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
++             *     the same name. Saved with leading and trailing spaces removed and every run of spaces
++             *     inside it reduced to one.
++             */
++            name: string;
++            /** @description What the phenomena of the category have in common. May be empty. */
++            description: string;
++            /** Format: date-time */
++            createdAt: string;
++            /** Format: date-time */
++            updatedAt: string;
++        };
++        /** @description What an admin defines about a category. */
++        CategoryDefinition: {
++            /**
++             * @description Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
++             *     the same name. Saved with leading and trailing spaces removed and every run of spaces
++             *     inside it reduced to one.
++             */
++            name: string;
++            /** @description What the phenomena of the category have in common. May be empty. */
++            description: string;
++        };
++        /**
++         * Format: int32
++         * @description A category's id. Assigned by the API, never changed and never reused.
++         */
++        CategoryId: number;
++        /** @description Every category, by name. */
++        CategoryList: {
++            items: components["schemas"]["Category"][];
++        };
+         /**
+          * @description One field that every incident report of a phenomenon carries. Its key and its type
+          *     never change once saved.
+@@ -809,6 +899,11 @@ export interface components {
+             /** @description The fields every incident report carries, in the order they are shown. Keys are unique. */
+             characteristics: components["schemas"]["Characteristic"][];
+             weightingFunction: components["schemas"]["WeightingExpression"];
++            /**
++             * @description The category the phenomenon belongs to. A draft may have none; a published or archived
++             *     phenomenon always has one.
++             */
++            categoryId?: components["schemas"]["CategoryId"];
+             /** @description A new phenomenon starts with 60. */
+             refreshIntervalMinutes: components["schemas"]["RefreshIntervalMinutes"];
+             status: components["schemas"]["PhenomenonStatus"];
+@@ -824,7 +919,7 @@ export interface components {
+         };
+         /**
+          * @description A new definition for an existing phenomenon. It replaces the previous one as a whole,
+-         *     except that an omitted refreshIntervalMinutes keeps its current value.
++         *     except that an omitted categoryId or refreshIntervalMinutes keeps its current value.
+          */
+         PhenomenonChange: {
+             /**
+@@ -838,6 +933,11 @@ export interface components {
+             /** @description The fields every incident report carries, in the order they are shown. Keys are unique. */
+             characteristics: components["schemas"]["Characteristic"][];
+             weightingFunction: components["schemas"]["WeightingExpression"];
++            /**
++             * @description Omitted: the current category is kept, so a client that does not know this field cannot
++             *     clear it. `null`: the phenomenon is left without a category, which only a draft may be.
++             */
++            categoryId?: components["schemas"]["CategoryId"] | null;
+             /** @description Omitted: the current interval is kept, so a client that does not know this field cannot reset it. */
+             refreshIntervalMinutes?: components["schemas"]["RefreshIntervalMinutes"];
+         };
+@@ -849,6 +949,20 @@ export interface components {
+             /** @description The fields every incident report carries, in the order they are shown. Keys are unique. */
+             characteristics: components["schemas"]["Characteristic"][];
+             weightingFunction: components["schemas"]["WeightingExpression"];
++            /**
++             * @description The category the phenomenon belongs to. A draft may have none; a published or archived
++             *     phenomenon always has one.
++             */
++            categoryId?: components["schemas"]["CategoryId"];
++        };
++        /** @description What an admin defines about a phenomenon, but its category. */
++        PhenomenonDefinitionFields: {
++            name: string;
++            /** @description What the phenomenon is and what its map shows. */
++            description: string;
++            /** @description The fields every incident report carries, in the order they are shown. Keys are unique. */
++            characteristics: components["schemas"]["Characteristic"][];
++            weightingFunction: components["schemas"]["WeightingExpression"];
+         };
+         /**
+          * Format: int32
+@@ -1417,6 +1531,234 @@ export interface operations {
+             };
+         };
+     };
++    Categories_listCategories: {
++        parameters: {
++            query?: never;
++            header?: never;
++            path?: never;
++            cookie?: never;
++        };
++        requestBody?: never;
++        responses: {
++            /** @description The request has succeeded. */
++            200: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["CategoryList"];
++                };
++            };
++        };
++    };
++    Categories_createCategory: {
++        parameters: {
++            query?: never;
++            header?: never;
++            path?: never;
++            cookie?: never;
++        };
++        requestBody: {
++            content: {
++                "application/json": components["schemas"]["CategoryDefinition"];
++            };
++        };
++        responses: {
++            /** @description The request has succeeded and a new resource has been created as a result. */
++            201: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Category"];
++                };
++            };
++            /** @description The request does not match the contract. `details` lists what was wrong. */
++            400: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /** @description The access token is missing, invalid or expired. */
++            401: {
++                headers: {
++                    "WWW-Authenticate": "Bearer";
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
++            403: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /**
++             * @description The request conflicts with the current state of the resource: it changed since the
++             *     version the request was based on, or the value asked for is already taken.
++             */
++            409: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++        };
++    };
++    Categories_updateCategory: {
++        parameters: {
++            query?: never;
++            header?: never;
++            path: {
++                categoryId: components["schemas"]["CategoryId"];
++            };
++            cookie?: never;
++        };
++        requestBody: {
++            content: {
++                "application/json": components["schemas"]["CategoryDefinition"];
++            };
++        };
++        responses: {
++            /** @description The request has succeeded. */
++            200: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Category"];
++                };
++            };
++            /** @description The request does not match the contract. `details` lists what was wrong. */
++            400: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /** @description The access token is missing, invalid or expired. */
++            401: {
++                headers: {
++                    "WWW-Authenticate": "Bearer";
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
++            403: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /** @description The resource does not exist. */
++            404: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /**
++             * @description The request conflicts with the current state of the resource: it changed since the
++             *     version the request was based on, or the value asked for is already taken.
++             */
++            409: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++        };
++    };
++    Categories_deleteCategory: {
++        parameters: {
++            query?: never;
++            header?: never;
++            path: {
++                categoryId: components["schemas"]["CategoryId"];
++            };
++            cookie?: never;
++        };
++        requestBody?: never;
++        responses: {
++            /** @description There is no content to send for this request, but the headers may be useful. */
++            204: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content?: never;
++            };
++            /** @description The request does not match the contract. `details` lists what was wrong. */
++            400: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /** @description The access token is missing, invalid or expired. */
++            401: {
++                headers: {
++                    "WWW-Authenticate": "Bearer";
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
++            403: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /** @description The resource does not exist. */
++            404: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++            /**
++             * @description The request conflicts with the current state of the resource: it changed since the
++             *     version the request was based on, or the value asked for is already taken.
++             */
++            409: {
++                headers: {
++                    [name: string]: unknown;
++                };
++                content: {
++                    "application/json": components["schemas"]["Error"];
++                };
++            };
++        };
++    };
+     getHealth: {
+         parameters: {
+             query?: never;
+diff --git a/contracts/main.tsp b/contracts/main.tsp
+index 062d144..6aa8491 100644
+--- a/contracts/main.tsp
++++ b/contracts/main.tsp
+@@ -25,9 +25,9 @@ using OpenAPI;
+   to the database directly.
+   
+   Before 1.0.0 the contract covers accounts and roles, the municipalities and region
+-  partition of the metropolitan area, the definition of phenomena: their
+-  characteristics and their weighting function, and the incident reports filed about
+-  them.
++  partition of the metropolitan area, the categories phenomena are grouped in, the
++  definition of phenomena: their characteristics and their weighting function, and the
++  incident reports filed about them.
+   """)
+ // TODO(team): replace with the real environments once hosting is decided.
+ @server("http://localhost:8000", "Local development")
+@@ -412,6 +412,120 @@ namespace Regions {
+     | ConflictError;
+ }
+ 
++// Categories
++//
++// Every phenomenon belongs to one category, such as violence or water. A category is
++// what a map will offer to show its phenomena as layers of the same view. Categories are a
++// closed list that admins keep, and a phenomenon refers to its category by id, so a typo
++// cannot create a second category and a rename shows everywhere at once. See
++// ../docs/adr/0019-phenomenon-categories.md.
++
++@doc("A category's id. Assigned by the API, never changed and never reused.")
++@minValue(1)
++scalar CategoryId extends int32;
++
++@doc("What an admin defines about a category.")
++model CategoryDefinition {
++  @doc("""
++    Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
++    the same name. Saved with leading and trailing spaces removed and every run of spaces
++    inside it reduced to one.
++    """)
++  @minLength(1)
++  @maxLength(100)
++  @pattern("\\S")
++  name: string;
++
++  @doc("What the phenomena of the category have in common. May be empty.")
++  @maxLength(500)
++  description: string;
++}
++
++@doc("A group of phenomena that a map can show together, one layer per phenomenon.")
++model Category {
++  id: CategoryId;
++  ...CategoryDefinition;
++  createdAt: utcDateTime;
++  updatedAt: utcDateTime;
++}
++
++@doc("Every category, by name.")
++model CategoryList {
++  items: Category[];
++}
++
++@doc("""
++  The categories phenomena are grouped in.
++  
++  A category whose name another one already has, ignoring case, accents and repeated
++  spaces, is refused with 409 and the code `category_name_taken`. `details.categoryId` is
++  the id of the category that has it, so that a client can offer that one instead.
++  """)
++@route("/categories")
++namespace Categories {
++  @doc("""
++    Lists every category by name. Public, so that a map can offer them to anyone. It says
++    nothing about the phenomena in each category, so it reveals no draft.
++    """)
++  @summary("List categories.")
++  @get
++  @useAuth(NoAuth | BearerAuth)
++  op listCategories(): CategoryList;
++
++  @doc("Creates a category.")
++  @summary("Create a category.")
++  @post
++  @extension("x-minimum-role", "admin")
++  op createCategory(@body body: CategoryDefinition):
++    | {
++        @statusCode _: 201;
++        @body category: Category;
++      }
++    | BadRequestError
++    | UnauthorizedError
++    | ForbiddenError
++    | ConflictError;
++
++  @doc("""
++    Renames a category or changes its description. Every phenomenon in it shows the new
++    name, because phenomena refer to it by id. An unknown category answers 404 with the
++    code `category_not_found`.
++    """)
++  @summary("Change a category.")
++  @route("/{categoryId}")
++  @put
++  @extension("x-minimum-role", "admin")
++  op updateCategory(
++    @path categoryId: CategoryId,
++    @body body: CategoryDefinition,
++  ):
++    | Category
++    | BadRequestError
++    | UnauthorizedError
++    | ForbiddenError
++    | NotFoundError
++    | ConflictError;
++
++  @doc("""
++    Deletes a category that no phenomenon uses, whatever the phenomenon's status. One in use
++    answers 409 with the code `category_in_use`; an unknown one answers 404 with the code
++    `category_not_found`.
++    """)
++  @summary("Delete a category.")
++  @route("/{categoryId}")
++  @delete
++  @extension("x-minimum-role", "admin")
++  op deleteCategory(@path categoryId: CategoryId):
++    | {
++        @statusCode _: 204;
++      }
++    | BadRequestError
++    | UnauthorizedError
++    | ForbiddenError
++    | NotFoundError
++    | ConflictError;
++}
++
+ // Phenomena
+ //
+ // A phenomenon is what one map of the atlas shows, such as gender violence or
+@@ -635,8 +749,8 @@ union WeightingExpression {
+   blank: WeightingBlank,
+ }
+ 
+-@doc("What an admin defines about a phenomenon.")
+-model PhenomenonDefinition {
++@doc("What an admin defines about a phenomenon, but its category.")
++model PhenomenonDefinitionFields {
+   @minLength(1)
+   @maxLength(200)
+   name: string;
+@@ -652,6 +766,17 @@ model PhenomenonDefinition {
+   weightingFunction: WeightingExpression;
+ }
+ 
++@doc("What an admin defines about a phenomenon.")
++model PhenomenonDefinition {
++  ...PhenomenonDefinitionFields;
++
++  @doc("""
++    The category the phenomenon belongs to. A draft may have none; a published or archived
++    phenomenon always has one.
++    """)
++  categoryId?: CategoryId;
++}
++
+ @doc("Something the atlas maps, with the fields its reports carry and how its index is computed.")
+ model Phenomenon {
+   id: PhenomenonId;
+@@ -677,14 +802,20 @@ model PhenomenonList {
+ 
+ @doc("""
+   A new definition for an existing phenomenon. It replaces the previous one as a whole,
+-  except that an omitted refreshIntervalMinutes keeps its current value.
++  except that an omitted categoryId or refreshIntervalMinutes keeps its current value.
+   """)
+ model PhenomenonChange {
+   @doc("The revision the change was made against. It must still be the latest.")
+   @minValue(1)
+   baseRevision: int32;
+ 
+-  ...PhenomenonDefinition;
++  ...PhenomenonDefinitionFields;
++
++  @doc("""
++    Omitted: the current category is kept, so a client that does not know this field cannot
++    clear it. `null`: the phenomenon is left without a category, which only a draft may be.
++    """)
++  categoryId?: CategoryId | null;
+ 
+   @doc("Omitted: the current interval is kept, so a client that does not know this field cannot reset it.")
+   refreshIntervalMinutes?: RefreshIntervalMinutes;
+@@ -720,6 +851,10 @@ model PhenomenonStatusChange {
+   - `weighting_function_too_large`: more than 100 nodes or more than 20 levels.
+   - `incomplete_weighting_function`: a blank in the function of a phenomenon that is, or
+     is being, published.
++  - `unknown_category`: `categoryId` is not the id of a category. `details.path` is
++    `/categoryId`.
++  - `phenomenon_without_category`: a published or archived phenomenon left without a
++    category. `details.path` is `/categoryId`.
+   """)
+ @route("/phenomena")
+ namespace Phenomena {
+@@ -795,6 +930,7 @@ namespace Phenomena {
+     back to draft. Errors:
+     
+     - 400 `incomplete_weighting_function`: publishing a function with a blank.
++    - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+     - 409 `invalid_status_transition`: any other change of status.
+     - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
+     """)
+diff --git a/docs/adr/0012-configurable-phenomena.md b/docs/adr/0012-configurable-phenomena.md
+index f2a504e..5e8f8b3 100644
+--- a/docs/adr/0012-configurable-phenomena.md
++++ b/docs/adr/0012-configurable-phenomena.md
+@@ -1,6 +1,6 @@
+ # 0012 - Phenomena are defined by admins: their characteristics and weighting function are data
+ 
+-- Status: accepted, amended by `0015-phenomenon-refresh-interval.md`, `0016-phenomenon-index-computation.md` and `0018-choice-characteristic-type.md`
++- Status: accepted, amended by `0015-phenomenon-refresh-interval.md`, `0016-phenomenon-index-computation.md`, `0018-choice-characteristic-type.md` and `0019-phenomenon-categories.md`
+ - Date: 2026-11-15
+ 
+ ## Context
+diff --git a/docs/adr/0015-phenomenon-refresh-interval.md b/docs/adr/0015-phenomenon-refresh-interval.md
+index a847a20..73f1687 100644
+--- a/docs/adr/0015-phenomenon-refresh-interval.md
++++ b/docs/adr/0015-phenomenon-refresh-interval.md
+@@ -1,6 +1,6 @@
+ # 0015 - Each phenomenon has a refresh interval
+ 
+-- Status: accepted
++- Status: accepted, amended by `0019-phenomenon-categories.md`
+ - Date: 2026-11-22
+ - Amends: `0012-configurable-phenomena.md`
+ 
+diff --git a/docs/adr/0019-phenomenon-categories.md b/docs/adr/0019-phenomenon-categories.md
+new file mode 100644
+index 0000000..f4dc60b
+--- /dev/null
++++ b/docs/adr/0019-phenomenon-categories.md
+@@ -0,0 +1,90 @@
++# 0019 - Every phenomenon belongs to one category from a closed list
++
++- Status: accepted
++- Date: 2026-11-26
++- Amends: `0012-configurable-phenomena.md`, `0015-phenomenon-refresh-interval.md`
++
++## Context
++
++Each phenomenon has its own map (ADR 0012). The maps are going to let a person pick a
++category, such as violence, and show every phenomenon in it as a separate layer of the
++same view. That view is future work; what it needs first is that every phenomenon says
++which category it belongs to.
++
++Questions to settle:
++
++- whether a category is a text typed on each phenomenon or an entity of its own;
++- how many categories a phenomenon has, and when it must have one;
++- how names are kept from repeating;
++- who keeps the list, and who can read it.
++
++**A text on each phenomenon** needs no new endpoints, but a typo ("Violencia" against
++"Violensia") silently creates a second category, the layered view would then split one
++group in two, and renaming a category means editing every phenomenon in it.
++
++"Category" already named a characteristic type. ADR 0018 renamed that type to choice, so
++the word is free for this.
++
++## Decision
++
++**Categories are a closed list, and a phenomenon refers to its category by id.** A
++category has an id, a name and a description. Renaming a category renames it for every
++phenomenon in it, because none of them stores the name.
++
++**A phenomenon has exactly one category.** Not several: a layered view of a category must
++be able to say which phenomena are in it without one appearing in two views for reasons
++nobody chose.
++
++**A draft may have no category; nothing else may.** Publishing a phenomenon without one is
++refused, and so is saving a published or archived phenomenon without one, with the code
++`phenomenon_without_category`. It is the same rule as an incomplete weighting function:
++a draft can be saved half-built, a published phenomenon cannot.
++
++**Names are unique ignoring case, accents and repeated spaces.** "Violencia" and
++" violéncia " are the same name. The API saves a name with its leading and trailing spaces
++removed and every run of spaces inside it reduced to one, and compares names after
++lowercasing them and removing accents. A name already taken is refused with
++`category_name_taken`, and `details.categoryId` says which category has it.
++
++**Admins keep the list.** Only admins create, rename, describe and delete categories. A
++category can only be deleted while no phenomenon uses it, whatever that phenomenon's
++status, with `category_in_use` otherwise; the database enforces it with a foreign key.
++
++**Categories are created where they are needed, too.** The category picker of the
++phenomenon editor searches the existing categories and offers to create one when no name
++matches. When the name turns out to be taken, the client selects the category that has it,
++using `details.categoryId`. Creating a category there is the same operation as on the admin
++page, so the same rules apply.
++
++**Everyone can list categories**, anonymous visitors included, because the future map
++view offers them to anyone. The list carries names and descriptions only, and no count of
++phenomena, so that it does not reveal that a category has drafts.
++
++**On an update, an omitted `categoryId` keeps the current category, and `null` clears
++it.** ADR 0012 saves a definition as a whole, but ADR 0015 made an omitted field keep its
++value so that a client built before the field cannot reset it. The same applies here, and
++a client that does want to clear the category of a draft says so with `null`.
++
++**Phenomena saved before this change have no category.** The migration adds a nullable
++`category_id`. Published and archived phenomena keep their status, but cannot be saved
++again until an admin gives them one.
++
++## Consequences
++
++Good:
++
++- A typo cannot create a category, and a rename is one change.
++- The future layered view groups phenomena by id, with nothing to normalize.
++- Creating a phenomenon is unchanged for a client that does not know categories.
++
++Bad, and accepted deliberately:
++
++- A phenomenon cannot be in two categories. If a view ever needs that, the cardinality
++  changes, and that is a breaking change of the contract.
++- Published phenomena from before this change exist without a category, against the rule,
++  until an admin assigns one. Saving them is refused until then.
++- On an update, a `categoryId` has three states: omitted, `null` and an id. It is one more
++  departure from "a definition is saved as a whole".
++- An unused category has to be deleted by hand; nothing cleans the list up.
++- Uniqueness ignores accents, so two names that differ only by an accent, which a language
++  could treat as different words, cannot coexist.
+diff --git a/docs/domain.md b/docs/domain.md
+index ee71731..359971a 100644
+--- a/docs/domain.md
++++ b/docs/domain.md
+@@ -17,14 +17,25 @@ happen before the first endpoint is written, because the contract depends on it.
+ 
+ Something the atlas maps, such as gender violence or contaminated water in the
+ metropolitan area. Each one has its own map, painted by its phenomenon index. It has an
+-id, a name, a description, a status, a set of characteristics, a weighting function and a
+-refresh interval. The id is a positive integer assigned by the API that never changes and
++id, a name, a description, a status, a category, a set of characteristics, a weighting
++function and a refresh interval. The id is a positive integer assigned by the API that never changes and
+ is never reused.
+ 
+ Phenomena are generic: what is recorded about each one and how its index is computed are
+ data an admin defines, not code. Two phenomena are the same only if they have the same id.
+ See ADR 0012.
+ 
++### Category
++
++A group of phenomena that a map can show together, each phenomenon as one layer of the
++same view, such as violence or water. It has an id, a name and a description. Categories
++are a closed list that admins keep; a phenomenon refers to its category by id, so renaming
++a category renames it everywhere. Names are unique ignoring case, accents and repeated
++spaces. Every published or archived phenomenon belongs to exactly one category; a draft
++may have none yet. A category can only be deleted while no phenomenon uses it. Not to be
++confused with a choice characteristic, which was called a category characteristic before
++ADR 0018. See ADR 0019.
++
+ ### Phenomenon status
+ 
+ Where a phenomenon is in its life. A **draft** is being defined: only admins see it and it
+diff --git a/docs/roles.md b/docs/roles.md
+index c6a0431..2c19cab 100644
+--- a/docs/roles.md
++++ b/docs/roles.md
+@@ -32,6 +32,8 @@ The set of roles is fixed. Adding, removing or reshaping a role needs a new ADR.
+ | Remove an incident report (abuse, personal data) | deny | deny | deny | allow |
+ | See draft and archived phenomena | deny | deny | deny | allow |
+ | Define a phenomenon: create, change its characteristics and weighting function, publish, archive, delete a draft | deny | deny | deny | allow |
++| List the categories of phenomena | allow | allow | allow | allow |
++| Create, rename, describe and delete categories | deny | deny | deny | allow |
+ | Bulk ingestion | deny | deny | allow | allow |
+ | Read the municipalities and the current region partition | allow | allow | allow | allow |
+ | Change the region partition | deny | deny | deny | allow |
+-- 
+2.43.0
+

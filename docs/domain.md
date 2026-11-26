@@ -46,13 +46,14 @@ the weighting function.
 ### Characteristic type
 
 What kind of value a characteristic holds: a **number** (optionally whole, within a range,
-with a unit), **yes/no**, a **category**, free **text**, or a **date**. Number, yes/no and
-category characteristics can be used by the weighting function; text and date
-characteristics are only recorded.
+with a unit), **yes/no**, a **choice** among a closed list of options, free **text**, or a
+**date**. Number, yes/no and choice characteristics can be used by the weighting function;
+text and date characteristics are only recorded. A choice characteristic was called a
+category characteristic until ADR 0019; "category" is not a characteristic type.
 
-### Category option
+### Choice option
 
-One of the closed list of values of a category characteristic. It has a key, a label and a
+One of the closed list of values of a choice characteristic. It has a key, a label and a
 numeric weight, which is what the option counts as in the weighting function. Like a
 characteristic, it is retired rather than removed.
 
