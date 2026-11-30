@@ -89,7 +89,7 @@ The value the weighting function of a phenomenon gives each region of the curren
 partition, from the incident reports filed in that region. It is what the maps paint,
 and everyone can see it, anonymous visitors included. A region where the function is
 undefined, such as a division by zero, has no index, which is not the same as an index of
-0. It is stored and recomputed when due (see Index computation), and everyone sees the
+0. It is stored and recomputed in the background (see Index computation), and everyone sees the
 last complete computation. Incident reports filed in a region that a later partition
 version retired count in the current region that overlaps most with it. See ADR 0016.
 
@@ -97,9 +97,9 @@ version retired count in the current region that overlaps most with it. See ADR 
 
 One run that recomputes a phenomenon's index for every region of the current region
 partition, recording when it started and the phenomenon revision and partition version it
-used. A published phenomenon is due for one when it never had one, its refresh interval
-has elapsed, its revision changed (any saved change to it, its status included) or the
-region partition changed. See ADR 0016 and ADR 0017.
+used. A published phenomenon gets one once per refresh interval, and soon after it is
+published, after any change to it and after the region partition changes. Until its first
+one, a newly published phenomenon has no index. See ADR 0016 and ADR 0018.
 
 ### Account
 
