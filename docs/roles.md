@@ -32,6 +32,8 @@ The set of roles is fixed. Adding, removing or reshaping a role needs a new ADR.
 | Remove an incident report (abuse, personal data) | deny | deny | deny | allow |
 | See draft and archived phenomena | deny | deny | deny | allow |
 | Define a phenomenon: create, change its characteristics and weighting function, publish, archive, delete a draft | deny | deny | deny | allow |
+| List the categories of phenomena | allow | allow | allow | allow |
+| Create, rename, describe and delete categories | deny | deny | deny | allow |
 | Bulk ingestion | deny | deny | allow | allow |
 | Read the municipalities and the current region partition | allow | allow | allow | allow |
 | Change the region partition | deny | deny | deny | allow |

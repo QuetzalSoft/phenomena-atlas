@@ -8,9 +8,9 @@ info:
     to the database directly.
 
     Before 1.0.0 the contract covers accounts and roles, the municipalities and region
-    partition of the metropolitan area, the definition of phenomena: their
-    characteristics and their weighting function, and the incident reports filed about
-    them.
+    partition of the metropolitan area, the categories phenomena are grouped in, the
+    definition of phenomena: their characteristics and their weighting function, and the
+    incident reports filed about them.
 tags: []
 paths:
   /accounts:
@@ -408,6 +408,199 @@ paths:
                   $ref: '#/components/schemas/Role'
               required:
                 - role
+      x-minimum-role: admin
+  /categories:
+    get:
+      operationId: Categories_listCategories
+      summary: List categories.
+      description: |-
+        Lists every category by name. Public, so that a map can offer them to anyone. It says
+        nothing about the phenomena in each category, so it reveals no draft.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryList'
+      security:
+        - {}
+        - BearerAuth: []
+    post:
+      operationId: Categories_createCategory
+      summary: Create a category.
+      description: Creates a category.
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryDefinition'
+      x-minimum-role: admin
+  /categories/{categoryId}:
+    put:
+      operationId: Categories_updateCategory
+      summary: Change a category.
+      description: |-
+        Renames a category or changes its description. Every phenomenon in it shows the new
+        name, because phenomena refer to it by id. An unknown category answers 404 with the
+        code `category_not_found`.
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CategoryId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryDefinition'
+      x-minimum-role: admin
+    delete:
+      operationId: Categories_deleteCategory
+      summary: Delete a category.
+      description: |-
+        Deletes a category that no phenomenon uses, whatever the phenomenon's status. One in use
+        answers 409 with the code `category_in_use`; an unknown one answers 404 with the code
+        `category_not_found`.
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CategoryId'
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       x-minimum-role: admin
   /health:
     get:
@@ -906,6 +1099,7 @@ paths:
         back to draft. Errors:
 
         - 400 `incomplete_weighting_function`: publishing a function with a blank.
+        - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
         - 409 `invalid_status_transition`: any other change of status.
         - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
       parameters:
@@ -1299,6 +1493,72 @@ components:
             A retired characteristic is kept on the reports that already carry it, but new
             reports do not carry it and the weighting function cannot use it.
       description: Yes or no. In the weighting function, yes counts as 1 and no as 0.
+    Category:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          $ref: '#/components/schemas/CategoryId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+          description: |-
+            Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
+            the same name. Saved with leading and trailing spaces removed and every run of spaces
+            inside it reduced to one.
+        description:
+          type: string
+          maxLength: 500
+          description: What the phenomena of the category have in common. May be empty.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      description: A group of phenomena that a map can show together, one layer per phenomenon.
+    CategoryDefinition:
+      type: object
+      required:
+        - name
+        - description
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+          description: |-
+            Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
+            the same name. Saved with leading and trailing spaces removed and every run of spaces
+            inside it reduced to one.
+        description:
+          type: string
+          maxLength: 500
+          description: What the phenomena of the category have in common. May be empty.
+      description: What an admin defines about a category.
+    CategoryId:
+      type: integer
+      format: int32
+      minimum: 1
+      description: A category's id. Assigned by the API, never changed and never reused.
+    CategoryList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+      description: Every category, by name.
     Characteristic:
       type: object
       oneOf:
@@ -1918,6 +2178,11 @@ components:
           description: The fields every incident report carries, in the order they are shown. Keys are unique.
         weightingFunction:
           $ref: '#/components/schemas/WeightingExpression'
+        categoryId:
+          $ref: '#/components/schemas/CategoryId'
+          description: |-
+            The category the phenomenon belongs to. A draft may have none; a published or archived
+            phenomenon always has one.
         refreshIntervalMinutes:
           $ref: '#/components/schemas/RefreshIntervalMinutes'
           description: A new phenomenon starts with 60.
@@ -1965,12 +2230,19 @@ components:
           description: The fields every incident report carries, in the order they are shown. Keys are unique.
         weightingFunction:
           $ref: '#/components/schemas/WeightingExpression'
+        categoryId:
+          anyOf:
+            - $ref: '#/components/schemas/CategoryId'
+            - type: 'null'
+          description: |-
+            Omitted: the current category is kept, so a client that does not know this field cannot
+            clear it. `null`: the phenomenon is left without a category, which only a draft may be.
         refreshIntervalMinutes:
           $ref: '#/components/schemas/RefreshIntervalMinutes'
           description: 'Omitted: the current interval is kept, so a client that does not know this field cannot reset it.'
       description: |-
         A new definition for an existing phenomenon. It replaces the previous one as a whole,
-        except that an omitted refreshIntervalMinutes keeps its current value.
+        except that an omitted categoryId or refreshIntervalMinutes keeps its current value.
     PhenomenonDefinition:
       type: object
       required:
@@ -1995,7 +2267,37 @@ components:
           description: The fields every incident report carries, in the order they are shown. Keys are unique.
         weightingFunction:
           $ref: '#/components/schemas/WeightingExpression'
+        categoryId:
+          $ref: '#/components/schemas/CategoryId'
+          description: |-
+            The category the phenomenon belongs to. A draft may have none; a published or archived
+            phenomenon always has one.
       description: What an admin defines about a phenomenon.
+    PhenomenonDefinitionFields:
+      type: object
+      required:
+        - name
+        - description
+        - characteristics
+        - weightingFunction
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+          description: What the phenomenon is and what its map shows.
+        characteristics:
+          type: array
+          items:
+            $ref: '#/components/schemas/Characteristic'
+          maxItems: 50
+          description: The fields every incident report carries, in the order they are shown. Keys are unique.
+        weightingFunction:
+          $ref: '#/components/schemas/WeightingExpression'
+      description: What an admin defines about a phenomenon, but its category.
     PhenomenonId:
       type: integer
       format: int32

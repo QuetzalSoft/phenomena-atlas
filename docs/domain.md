@@ -17,13 +17,24 @@ happen before the first endpoint is written, because the contract depends on it.
 
 Something the atlas maps, such as gender violence or contaminated water in the
 metropolitan area. Each one has its own map, painted by its phenomenon index. It has an
-id, a name, a description, a status, a set of characteristics, a weighting function and a
-refresh interval. The id is a positive integer assigned by the API that never changes and
+id, a name, a description, a status, a category, a set of characteristics, a weighting
+function and a refresh interval. The id is a positive integer assigned by the API that never changes and
 is never reused.
 
 Phenomena are generic: what is recorded about each one and how its index is computed are
 data an admin defines, not code. Two phenomena are the same only if they have the same id.
 See ADR 0012.
+
+### Category
+
+A group of phenomena that a map can show together, each phenomenon as one layer of the
+same view, such as violence or water. It has an id, a name and a description. Categories
+are a closed list that admins keep; a phenomenon refers to its category by id, so renaming
+a category renames it everywhere. Names are unique ignoring case, accents and repeated
+spaces. Every published or archived phenomenon belongs to exactly one category; a draft
+may have none yet. A category can only be deleted while no phenomenon uses it. Not to be
+confused with a choice characteristic, which was called a category characteristic before
+ADR 0019. See ADR 0020.
 
 ### Phenomenon status
 

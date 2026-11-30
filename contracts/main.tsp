@@ -25,9 +25,9 @@ using OpenAPI;
   to the database directly.
   
   Before 1.0.0 the contract covers accounts and roles, the municipalities and region
-  partition of the metropolitan area, the definition of phenomena: their
-  characteristics and their weighting function, and the incident reports filed about
-  them.
+  partition of the metropolitan area, the categories phenomena are grouped in, the
+  definition of phenomena: their characteristics and their weighting function, and the
+  incident reports filed about them.
   """)
 // TODO(team): replace with the real environments once hosting is decided.
 @server("http://localhost:8000", "Local development")
@@ -412,6 +412,120 @@ namespace Regions {
     | ConflictError;
 }
 
+// Categories
+//
+// Every phenomenon belongs to one category, such as violence or water. A category is
+// what a map will offer to show its phenomena as layers of the same view. Categories are a
+// closed list that admins keep, and a phenomenon refers to its category by id, so a typo
+// cannot create a second category and a rename shows everywhere at once. See
+// ../docs/adr/0020-phenomenon-categories.md.
+
+@doc("A category's id. Assigned by the API, never changed and never reused.")
+@minValue(1)
+scalar CategoryId extends int32;
+
+@doc("What an admin defines about a category.")
+model CategoryDefinition {
+  @doc("""
+    Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
+    the same name. Saved with leading and trailing spaces removed and every run of spaces
+    inside it reduced to one.
+    """)
+  @minLength(1)
+  @maxLength(100)
+  @pattern("\\S")
+  name: string;
+
+  @doc("What the phenomena of the category have in common. May be empty.")
+  @maxLength(500)
+  description: string;
+}
+
+@doc("A group of phenomena that a map can show together, one layer per phenomenon.")
+model Category {
+  id: CategoryId;
+  ...CategoryDefinition;
+  createdAt: utcDateTime;
+  updatedAt: utcDateTime;
+}
+
+@doc("Every category, by name.")
+model CategoryList {
+  items: Category[];
+}
+
+@doc("""
+  The categories phenomena are grouped in.
+  
+  A category whose name another one already has, ignoring case, accents and repeated
+  spaces, is refused with 409 and the code `category_name_taken`. `details.categoryId` is
+  the id of the category that has it, so that a client can offer that one instead.
+  """)
+@route("/categories")
+namespace Categories {
+  @doc("""
+    Lists every category by name. Public, so that a map can offer them to anyone. It says
+    nothing about the phenomena in each category, so it reveals no draft.
+    """)
+  @summary("List categories.")
+  @get
+  @useAuth(NoAuth | BearerAuth)
+  op listCategories(): CategoryList;
+
+  @doc("Creates a category.")
+  @summary("Create a category.")
+  @post
+  @extension("x-minimum-role", "admin")
+  op createCategory(@body body: CategoryDefinition):
+    | {
+        @statusCode _: 201;
+        @body category: Category;
+      }
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | ConflictError;
+
+  @doc("""
+    Renames a category or changes its description. Every phenomenon in it shows the new
+    name, because phenomena refer to it by id. An unknown category answers 404 with the
+    code `category_not_found`.
+    """)
+  @summary("Change a category.")
+  @route("/{categoryId}")
+  @put
+  @extension("x-minimum-role", "admin")
+  op updateCategory(
+    @path categoryId: CategoryId,
+    @body body: CategoryDefinition,
+  ):
+    | Category
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError
+    | ConflictError;
+
+  @doc("""
+    Deletes a category that no phenomenon uses, whatever the phenomenon's status. One in use
+    answers 409 with the code `category_in_use`; an unknown one answers 404 with the code
+    `category_not_found`.
+    """)
+  @summary("Delete a category.")
+  @route("/{categoryId}")
+  @delete
+  @extension("x-minimum-role", "admin")
+  op deleteCategory(@path categoryId: CategoryId):
+    | {
+        @statusCode _: 204;
+      }
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError
+    | ConflictError;
+}
+
 // Phenomena
 //
 // A phenomenon is what one map of the atlas shows, such as gender violence or
@@ -635,8 +749,8 @@ union WeightingExpression {
   blank: WeightingBlank,
 }
 
-@doc("What an admin defines about a phenomenon.")
-model PhenomenonDefinition {
+@doc("What an admin defines about a phenomenon, but its category.")
+model PhenomenonDefinitionFields {
   @minLength(1)
   @maxLength(200)
   name: string;
@@ -650,6 +764,17 @@ model PhenomenonDefinition {
   characteristics: Characteristic[];
 
   weightingFunction: WeightingExpression;
+}
+
+@doc("What an admin defines about a phenomenon.")
+model PhenomenonDefinition {
+  ...PhenomenonDefinitionFields;
+
+  @doc("""
+    The category the phenomenon belongs to. A draft may have none; a published or archived
+    phenomenon always has one.
+    """)
+  categoryId?: CategoryId;
 }
 
 @doc("Something the atlas maps, with the fields its reports carry and how its index is computed.")
@@ -677,14 +802,20 @@ model PhenomenonList {
 
 @doc("""
   A new definition for an existing phenomenon. It replaces the previous one as a whole,
-  except that an omitted refreshIntervalMinutes keeps its current value.
+  except that an omitted categoryId or refreshIntervalMinutes keeps its current value.
   """)
 model PhenomenonChange {
   @doc("The revision the change was made against. It must still be the latest.")
   @minValue(1)
   baseRevision: int32;
 
-  ...PhenomenonDefinition;
+  ...PhenomenonDefinitionFields;
+
+  @doc("""
+    Omitted: the current category is kept, so a client that does not know this field cannot
+    clear it. `null`: the phenomenon is left without a category, which only a draft may be.
+    """)
+  categoryId?: CategoryId | null;
 
   @doc("Omitted: the current interval is kept, so a client that does not know this field cannot reset it.")
   refreshIntervalMinutes?: RefreshIntervalMinutes;
@@ -720,6 +851,10 @@ model PhenomenonStatusChange {
   - `weighting_function_too_large`: more than 100 nodes or more than 20 levels.
   - `incomplete_weighting_function`: a blank in the function of a phenomenon that is, or
     is being, published.
+  - `unknown_category`: `categoryId` is not the id of a category. `details.path` is
+    `/categoryId`.
+  - `phenomenon_without_category`: a published or archived phenomenon left without a
+    category. `details.path` is `/categoryId`.
   """)
 @route("/phenomena")
 namespace Phenomena {
@@ -795,6 +930,7 @@ namespace Phenomena {
     back to draft. Errors:
     
     - 400 `incomplete_weighting_function`: publishing a function with a blank.
+    - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
     - 409 `invalid_status_transition`: any other change of status.
     - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
     """)

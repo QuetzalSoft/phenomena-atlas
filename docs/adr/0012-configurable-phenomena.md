@@ -1,6 +1,6 @@
 # 0012 - Phenomena are defined by admins: their characteristics and weighting function are data
 
-- Status: accepted, amended by `0015-phenomenon-refresh-interval.md`, `0016-phenomenon-index-computation.md` and `0019-choice-characteristic-type.md`
+- Status: accepted, amended by `0015-phenomenon-refresh-interval.md`, `0016-phenomenon-index-computation.md`, `0019-choice-characteristic-type.md` and `0020-phenomenon-categories.md`
 - Date: 2026-11-15
 
 ## Context
