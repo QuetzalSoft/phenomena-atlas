@@ -18,8 +18,8 @@ happen before the first endpoint is written, because the contract depends on it.
 Something the atlas maps, such as gender violence or contaminated water in the
 metropolitan area. Each one has its own map, painted by its phenomenon index. It has an
 id, a name, a description, a status, a category, a set of characteristics, a weighting
-function and a refresh interval. The id is a positive integer assigned by the API that never changes and
-is never reused.
+function, a refresh interval and, optionally, a smoothing weight. The id is a positive
+integer assigned by the API that never changes and is never reused.
 
 Phenomena are generic: what is recorded about each one and how its index is computed are
 data an admin defines, not code. Two phenomena are the same only if they have the same id.
@@ -84,6 +84,16 @@ A new phenomenon starts with 60. The index is recomputed at least once per inter
 the map shows the last computed index in between. It is public once the phenomenon is
 published. See ADR 0015.
 
+### Smoothing weight
+
+How much of a phenomenon's previous index each index computation keeps, from 1 to 99
+percent, or none. With none, which a new phenomenon starts with, every computation uses all
+of the phenomenon's incident reports. With a weight, a computation uses only the reports
+filed since the previous one, and gives each region that weight of its previous index plus
+the rest of the new value, so older reports fade. It starts again from every report the
+first time, after the region partition changes and after the weighting function, or what it
+reads of the characteristics, changes. See ADR 0021.
+
 ### Incident report
 
 An account's statement that something related to one phenomenon happened. It records the
@@ -102,8 +112,9 @@ partition, from the incident reports filed in that region. It is what the maps p
 and everyone can see it, anonymous visitors included. A region where the function is
 undefined, such as a division by zero, has no index, which is not the same as an index of
 0. It is stored and recomputed in the background (see Index computation), and everyone sees the
-last complete computation. Incident reports filed in a region that a later partition
-version retired count in the current region that overlaps most with it. See ADR 0016.
+last complete computation. A phenomenon with a smoothing weight blends each computation
+with its previous index. Incident reports filed in a region that a later partition version
+retired count in the current region that overlaps most with it. See ADR 0016 and ADR 0021.
 
 ### Index computation
 

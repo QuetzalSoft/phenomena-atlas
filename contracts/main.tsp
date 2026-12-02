@@ -549,6 +549,20 @@ scalar PhenomenonId extends int32;
 scalar RefreshIntervalMinutes extends int32;
 
 @doc("""
+  How much of the previous index each recomputation keeps, as a percentage, when the index
+  is smoothed. A smoothed recomputation evaluates the weighting function over only the
+  reports filed since the previous one, and gives each region
+  `(100 - weight)% of that value + weight% of its previous index`. So reports lose influence
+  over time, and how fast depends on both this weight and the refresh interval. Where either
+  value is undefined, the region keeps the other. The index is computed from every report,
+  with nothing kept, the first time, after the partition changes, and after a change to the
+  weighting function or to what it reads of the characteristics. From 1 to 99.
+  """)
+@minValue(1)
+@maxValue(99)
+scalar PreviousIndexWeightPercent extends int32;
+
+@doc("""
   Where a phenomenon is in its life:
   
   - `draft`: being defined. Only admins see it, and it accepts no reports.
@@ -785,6 +799,9 @@ model Phenomenon {
   @doc("A new phenomenon starts with 60.")
   refreshIntervalMinutes: RefreshIntervalMinutes;
 
+  @doc("Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null.")
+  previousIndexWeightPercent: PreviousIndexWeightPercent | null;
+
   status: PhenomenonStatus;
 
   @doc("Grows by one on every change. Send it back as `baseRevision` to change the phenomenon.")
@@ -802,7 +819,8 @@ model PhenomenonList {
 
 @doc("""
   A new definition for an existing phenomenon. It replaces the previous one as a whole,
-  except that an omitted categoryId or refreshIntervalMinutes keeps its current value.
+  except that an omitted categoryId, refreshIntervalMinutes or previousIndexWeightPercent
+  keeps its current value.
   """)
 model PhenomenonChange {
   @doc("The revision the change was made against. It must still be the latest.")
@@ -819,6 +837,9 @@ model PhenomenonChange {
 
   @doc("Omitted: the current interval is kept, so a client that does not know this field cannot reset it.")
   refreshIntervalMinutes?: RefreshIntervalMinutes;
+
+  @doc("Omitted: the current weight is kept, so a client that does not know this field cannot reset it. Null stops smoothing.")
+  previousIndexWeightPercent?: PreviousIndexWeightPercent | null;
 }
 
 @doc("A change of a phenomenon's status.")
@@ -889,7 +910,8 @@ namespace Phenomena {
   @doc("""
     Creates a phenomenon as a draft, at revision 1. A new phenomenon usually starts with
     no characteristics and a `blank` weighting function. It starts with a refresh interval
-    of 60 minutes, changed by updating the phenomenon.
+    of 60 minutes and an index that is not smoothed, both changed by updating the
+    phenomenon.
     """)
   @summary("Create a phenomenon.")
   @post
