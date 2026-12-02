@@ -1,7 +1,7 @@
 # 0016 - The phenomenon index is stored and recomputed when due
 
-- Status: accepted, amended by `0018-phenomenon-index-on-pg-boss.md` and
-  `0021-smoothed-phenomenon-index.md`
+- Status: accepted, amended by `0018-phenomenon-index-on-pg-boss.md`,
+  `0021-smoothed-phenomenon-index.md` and `0023-index-history.md`
 - Date: 2026-11-22
 - Amends: `0012-configurable-phenomena.md`, `0013-incident-reports.md`
 

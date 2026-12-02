@@ -378,6 +378,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/phenomena/{phenomenonId}/index/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A phenomenon's index history.
+         * @description Lists the saved computations of a phenomenon's index that its map can go back to. Visible
+         *     like the phenomenon itself: for a phenomenon the caller cannot see the API answers 404 with
+         *     the code `phenomenon_not_found`. A phenomenon with none answers an empty list.
+         */
+        get: operations["Phenomena_getPhenomenonIndexHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/phenomena/{phenomenonId}/index/history/{snapshotId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A phenomenon's index at a past computation.
+         * @description Returns one saved computation of a phenomenon's index, as the index was right after it.
+         *     Visible like the phenomenon itself: for a phenomenon the caller cannot see the API answers
+         *     404 with the code `phenomenon_not_found`. A snapshot that does not exist, belongs to another
+         *     phenomenon or is no longer in its history answers 404 with the code
+         *     `index_snapshot_not_found`.
+         */
+        get: operations["Phenomena_getPhenomenonIndexSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/phenomena/{phenomenonId}/status": {
         parameters: {
             query?: never;
@@ -833,6 +879,20 @@ export interface components {
          *     From 2 to 7 stops.
          */
         IndexColorStopsItem: number[];
+        /**
+         * Format: int32
+         * @description An index snapshot's id, assigned by the API. Never changes and is never reused.
+         */
+        IndexSnapshotId: number;
+        /** @description One saved computation of a phenomenon's index, by when it was made. */
+        IndexSnapshotSummary: {
+            snapshotId: components["schemas"]["IndexSnapshotId"];
+            /**
+             * Format: date-time
+             * @description When the computation started.
+             */
+            computedAt: string;
+        };
         /** @description One municipality of the metropolitan area, with its INEGI boundary. */
         Municipality: {
             /** @enum {string} */
@@ -1049,6 +1109,21 @@ export interface components {
              */
             partitionVersion: number;
             regions: components["schemas"]["RegionIndex"][];
+        };
+        /**
+         * @description The saved computations of a phenomenon's index that its map can go back to. Only those made
+         *     since both the current region partition and the phenomenon's last change count, so every one
+         *     of them is painted on the current regions with the current color stops. Each computation of
+         *     the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+         */
+        PhenomenonIndexHistory: {
+            /**
+             * Format: date-time
+             * @description Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.
+             */
+            since: string;
+            /** @description Oldest first. The latest computation is also the phenomenon's index. */
+            items: components["schemas"]["IndexSnapshotSummary"][];
         };
         /** @description The phenomena the caller can see, by name. */
         PhenomenonList: {
@@ -2386,6 +2461,87 @@ export interface operations {
             header?: never;
             path: {
                 phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhenomenonIndex"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Phenomena_getPhenomenonIndexHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhenomenonIndexHistory"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Phenomena_getPhenomenonIndexSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+                snapshotId: components["schemas"]["IndexSnapshotId"];
             };
             cookie?: never;
         };
