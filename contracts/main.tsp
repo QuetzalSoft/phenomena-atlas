@@ -908,6 +908,32 @@ model PhenomenonIndex {
   regions: RegionIndex[];
 }
 
+@doc("An index snapshot's id, assigned by the API. Never changes and is never reused.")
+@minValue(1)
+scalar IndexSnapshotId extends int32;
+
+@doc("One saved computation of a phenomenon's index, by when it was made.")
+model IndexSnapshotSummary {
+  snapshotId: IndexSnapshotId;
+
+  @doc("When the computation started.")
+  computedAt: utcDateTime;
+}
+
+@doc("""
+  The saved computations of a phenomenon's index that its map can go back to. Only those made
+  since both the current region partition and the phenomenon's last change count, so every one
+  of them is painted on the current regions with the current color stops. Each computation of
+  the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+  """)
+model PhenomenonIndexHistory {
+  @doc("Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.")
+  since: utcDateTime;
+
+  @doc("Oldest first. The latest computation is also the phenomenon's index.")
+  items: IndexSnapshotSummary[];
+}
+
 @doc("""
   Phenomena and their definitions.
   
@@ -1066,6 +1092,36 @@ namespace Phenomena {
     | PhenomenonIndex
     | BadRequestError
     | NotFoundError;
+
+  @doc("""
+    Lists the saved computations of a phenomenon's index that its map can go back to. Visible
+    like the phenomenon itself: for a phenomenon the caller cannot see the API answers 404 with
+    the code `phenomenon_not_found`. A phenomenon with none answers an empty list.
+    """)
+  @summary("A phenomenon's index history.")
+  @route("/{phenomenonId}/index/history")
+  @get
+  @useAuth(NoAuth | BearerAuth)
+  op getPhenomenonIndexHistory(@path phenomenonId: PhenomenonId):
+    | PhenomenonIndexHistory
+    | BadRequestError
+    | NotFoundError;
+
+  @doc("""
+    Returns one saved computation of a phenomenon's index, as the index was right after it.
+    Visible like the phenomenon itself: for a phenomenon the caller cannot see the API answers
+    404 with the code `phenomenon_not_found`. A snapshot that does not exist, belongs to another
+    phenomenon or is no longer in its history answers 404 with the code
+    `index_snapshot_not_found`.
+    """)
+  @summary("A phenomenon's index at a past computation.")
+  @route("/{phenomenonId}/index/history/{snapshotId}")
+  @get
+  @useAuth(NoAuth | BearerAuth)
+  op getPhenomenonIndexSnapshot(
+    @path phenomenonId: PhenomenonId,
+    @path snapshotId: IndexSnapshotId,
+  ): PhenomenonIndex | BadRequestError | NotFoundError;
 }
 
 // Incident reports

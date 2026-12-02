@@ -133,7 +133,16 @@ One run that recomputes a phenomenon's index for every region of the current reg
 partition, recording when it started and the phenomenon revision and partition version it
 used. A published phenomenon gets one once per refresh interval, and soon after it is
 published, after any change to it and after the region partition changes. Until its first
-one, a newly published phenomenon has no index. See ADR 0016 and ADR 0018.
+one, a newly published phenomenon has no index. Every computation that changes the index is
+also kept in the index history. See ADR 0016, ADR 0018 and ADR 0023.
+
+### Index history
+
+The saved computations of a phenomenon's index, which its map can go back to. Every one of the
+last 7 days is kept, and before that the last one of each day in the metropolitan area. Only
+those made since both the current region partition and the phenomenon's last change are
+shown, so each is painted on the current regions with the current index color stops. See
+ADR 0023.
 
 ### Account
 

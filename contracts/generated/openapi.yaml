@@ -1127,6 +1127,85 @@ paths:
       security:
         - {}
         - BearerAuth: []
+  /phenomena/{phenomenonId}/index/history:
+    get:
+      operationId: Phenomena_getPhenomenonIndexHistory
+      summary: A phenomenon's index history.
+      description: |-
+        Lists the saved computations of a phenomenon's index that its map can go back to. Visible
+        like the phenomenon itself: for a phenomenon the caller cannot see the API answers 404 with
+        the code `phenomenon_not_found`. A phenomenon with none answers an empty list.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhenomenonIndexHistory'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - {}
+        - BearerAuth: []
+  /phenomena/{phenomenonId}/index/history/{snapshotId}:
+    get:
+      operationId: Phenomena_getPhenomenonIndexSnapshot
+      summary: A phenomenon's index at a past computation.
+      description: |-
+        Returns one saved computation of a phenomenon's index, as the index was right after it.
+        Visible like the phenomenon itself: for a phenomenon the caller cannot see the API answers
+        404 with the code `phenomenon_not_found`. A snapshot that does not exist, belongs to another
+        phenomenon or is no longer in its history answers 404 with the code
+        `index_snapshot_not_found`.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+        - name: snapshotId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/IndexSnapshotId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhenomenonIndex'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - {}
+        - BearerAuth: []
   /phenomena/{phenomenonId}/status:
     put:
       operationId: Phenomena_changePhenomenonStatus
@@ -2017,6 +2096,24 @@ components:
         interpolated; an index beyond the first or the last stop takes its colour. Stops are
         finite and strictly increasing, or strictly decreasing when a higher index is better.
         From 2 to 7 stops.
+    IndexSnapshotId:
+      type: integer
+      format: int32
+      minimum: 1
+      description: An index snapshot's id, assigned by the API. Never changes and is never reused.
+    IndexSnapshotSummary:
+      type: object
+      required:
+        - snapshotId
+        - computedAt
+      properties:
+        snapshotId:
+          $ref: '#/components/schemas/IndexSnapshotId'
+        computedAt:
+          type: string
+          format: date-time
+          description: When the computation started.
+      description: One saved computation of a phenomenon's index, by when it was made.
     Municipality:
       type: object
       required:
@@ -2431,6 +2528,26 @@ components:
       description: |-
         The last complete computation of a phenomenon's index, one value per region of the
         partition version it used.
+    PhenomenonIndexHistory:
+      type: object
+      required:
+        - since
+        - items
+      properties:
+        since:
+          type: string
+          format: date-time
+          description: "Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`."
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/IndexSnapshotSummary'
+          description: Oldest first. The latest computation is also the phenomenon's index.
+      description: |-
+        The saved computations of a phenomenon's index that its map can go back to. Only those made
+        since both the current region partition and the phenomenon's last change count, so every one
+        of them is painted on the current regions with the current color stops. Each computation of
+        the last 7 days is kept; before that, the last one of each day in the metropolitan area.
     PhenomenonList:
       type: object
       required:
