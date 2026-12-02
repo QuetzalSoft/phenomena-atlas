@@ -549,18 +549,31 @@ scalar PhenomenonId extends int32;
 scalar RefreshIntervalMinutes extends int32;
 
 @doc("""
-  How much of the previous index each recomputation keeps, as a percentage, when the index
-  is smoothed. A smoothed recomputation evaluates the weighting function over only the
-  reports filed since the previous one, and gives each region
-  `(100 - weight)% of that value + weight% of its previous index`. So reports lose influence
-  over time, and how fast depends on both this weight and the refresh interval. Where either
-  value is undefined, the region keeps the other. The index is computed from every report,
-  with nothing kept, the first time, after the partition changes, and after a change to the
-  weighting function or to what it reads of the characteristics. From 1 to 99.
+  The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
+  of its weight. From 1 minute to 365 days.
   """)
 @minValue(1)
-@maxValue(99)
-scalar PreviousIndexWeightPercent extends int32;
+@maxValue(525600)
+scalar IndexHalfLifeMinutes extends int32;
+
+@doc("""
+  How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
+  weighting function over only the reports filed since the previous one, and gives each
+  region `(1 - k) * new + k * previous`, where `k = 0.5 ^ (t / halfLifeMinutes)` and `t` is
+  the time since the previous computation. So the pace depends on time alone, not on the
+  refresh interval. Where the new value is undefined, such as a mean over no new reports, it
+  is taken as `restValue`, so the region drifts towards it while nothing is reported; where
+  the previous value is undefined, the region takes the new one, and a region with neither
+  stays without index. The index is computed from every report, with nothing kept, the first
+  time, after the partition changes, and after a change to the weighting function or to what
+  it reads of the characteristics.
+  """)
+model IndexSmoothing {
+  halfLifeMinutes: IndexHalfLifeMinutes;
+
+  @doc("The value a region drifts towards while no report is filed in it, such as 0.")
+  restValue: float64;
+}
 
 @doc("""
   Where a phenomenon's map turns from green to red, as index values. The first stop is
@@ -812,7 +825,7 @@ model Phenomenon {
   refreshIntervalMinutes: RefreshIntervalMinutes;
 
   @doc("Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null.")
-  previousIndexWeightPercent: PreviousIndexWeightPercent | null;
+  indexSmoothing: IndexSmoothing | null;
 
   @doc("Null: none yet, which only a draft may have. A new phenomenon starts with null.")
   indexColorStops: IndexColorStops | null;
@@ -834,7 +847,7 @@ model PhenomenonList {
 
 @doc("""
   A new definition for an existing phenomenon. It replaces the previous one as a whole,
-  except that an omitted categoryId, refreshIntervalMinutes, previousIndexWeightPercent or
+  except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
   indexColorStops keeps its current value.
   """)
 model PhenomenonChange {
@@ -853,8 +866,8 @@ model PhenomenonChange {
   @doc("Omitted: the current interval is kept, so a client that does not know this field cannot reset it.")
   refreshIntervalMinutes?: RefreshIntervalMinutes;
 
-  @doc("Omitted: the current weight is kept, so a client that does not know this field cannot reset it. Null stops smoothing.")
-  previousIndexWeightPercent?: PreviousIndexWeightPercent | null;
+  @doc("Omitted: the current smoothing is kept, so a client that does not know this field cannot reset it. Null stops smoothing.")
+  indexSmoothing?: IndexSmoothing | null;
 
   @doc("""
     Omitted: the current stops are kept, so a client that does not know this field cannot

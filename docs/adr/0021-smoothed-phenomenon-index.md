@@ -1,6 +1,6 @@
 # 0021 - A phenomenon's index can be smoothed with its previous value
 
-- Status: accepted
+- Status: accepted, amended by `0024-index-smoothing-half-life.md`
 - Date: 2026-12-01
 - Amends: `0012-configurable-phenomena.md`, `0015-phenomenon-refresh-interval.md`,
   `0016-phenomenon-index-computation.md`
