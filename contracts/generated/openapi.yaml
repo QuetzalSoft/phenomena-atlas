@@ -2096,6 +2096,37 @@ components:
         interpolated; an index beyond the first or the last stop takes its colour. Stops are
         finite and strictly increasing, or strictly decreasing when a higher index is better.
         From 2 to 7 stops.
+    IndexHalfLifeMinutes:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 525600
+      description: |-
+        The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
+        of its weight. From 1 minute to 365 days.
+    IndexSmoothing:
+      type: object
+      required:
+        - halfLifeMinutes
+        - restValue
+      properties:
+        halfLifeMinutes:
+          $ref: '#/components/schemas/IndexHalfLifeMinutes'
+        restValue:
+          type: number
+          format: double
+          description: The value a region drifts towards while no report is filed in it, such as 0.
+      description: |-
+        How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
+        weighting function over only the reports filed since the previous one, and gives each
+        region `(1 - k) * new + k * previous`, where `k = 0.5 ^ (t / halfLifeMinutes)` and `t` is
+        the time since the previous computation. So the pace depends on time alone, not on the
+        refresh interval. Where the new value is undefined, such as a mean over no new reports, it
+        is taken as `restValue`, so the region drifts towards it while nothing is reported; where
+        the previous value is undefined, the region takes the new one, and a region with neither
+        stays without index. The index is computed from every report, with nothing kept, the first
+        time, after the partition changes, and after a change to the weighting function or to what
+        it reads of the characteristics.
     IndexSnapshotId:
       type: integer
       format: int32
@@ -2320,7 +2351,7 @@ components:
         - characteristics
         - weightingFunction
         - refreshIntervalMinutes
-        - previousIndexWeightPercent
+        - indexSmoothing
         - indexColorStops
         - status
         - revision
@@ -2353,9 +2384,9 @@ components:
         refreshIntervalMinutes:
           $ref: '#/components/schemas/RefreshIntervalMinutes'
           description: A new phenomenon starts with 60.
-        previousIndexWeightPercent:
+        indexSmoothing:
           anyOf:
-            - $ref: '#/components/schemas/PreviousIndexWeightPercent'
+            - $ref: '#/components/schemas/IndexSmoothing'
             - type: 'null'
           description: 'Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null.'
         indexColorStops:
@@ -2417,11 +2448,11 @@ components:
         refreshIntervalMinutes:
           $ref: '#/components/schemas/RefreshIntervalMinutes'
           description: 'Omitted: the current interval is kept, so a client that does not know this field cannot reset it.'
-        previousIndexWeightPercent:
+        indexSmoothing:
           anyOf:
-            - $ref: '#/components/schemas/PreviousIndexWeightPercent'
+            - $ref: '#/components/schemas/IndexSmoothing'
             - type: 'null'
-          description: 'Omitted: the current weight is kept, so a client that does not know this field cannot reset it. Null stops smoothing.'
+          description: 'Omitted: the current smoothing is kept, so a client that does not know this field cannot reset it. Null stops smoothing.'
         indexColorStops:
           anyOf:
             - $ref: '#/components/schemas/IndexColorStops'
@@ -2431,7 +2462,7 @@ components:
             clear them. `null`: the phenomenon is left without stops, which only a draft may be.
       description: |-
         A new definition for an existing phenomenon. It replaces the previous one as a whole,
-        except that an omitted categoryId, refreshIntervalMinutes, previousIndexWeightPercent or
+        except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
         indexColorStops keeps its current value.
     PhenomenonDefinition:
       type: object
@@ -2584,20 +2615,6 @@ components:
         status:
           $ref: '#/components/schemas/PhenomenonStatus'
       description: A change of a phenomenon's status.
-    PreviousIndexWeightPercent:
-      type: integer
-      format: int32
-      minimum: 1
-      maximum: 99
-      description: |-
-        How much of the previous index each recomputation keeps, as a percentage, when the index
-        is smoothed. A smoothed recomputation evaluates the weighting function over only the
-        reports filed since the previous one, and gives each region
-        `(100 - weight)% of that value + weight% of its previous index`. So reports lose influence
-        over time, and how fast depends on both this weight and the refresh interval. Where either
-        value is undefined, the region keeps the other. The index is computed from every report,
-        with nothing kept, the first time, after the partition changes, and after a change to the
-        weighting function or to what it reads of the characteristics. From 1 to 99.
     RefreshIntervalMinutes:
       type: integer
       format: int32

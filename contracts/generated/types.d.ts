@@ -881,6 +881,32 @@ export interface components {
         IndexColorStopsItem: number[];
         /**
          * Format: int32
+         * @description The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
+         *     of its weight. From 1 minute to 365 days.
+         */
+        IndexHalfLifeMinutes: number;
+        /**
+         * @description How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
+         *     weighting function over only the reports filed since the previous one, and gives each
+         *     region `(1 - k) * new + k * previous`, where `k = 0.5 ^ (t / halfLifeMinutes)` and `t` is
+         *     the time since the previous computation. So the pace depends on time alone, not on the
+         *     refresh interval. Where the new value is undefined, such as a mean over no new reports, it
+         *     is taken as `restValue`, so the region drifts towards it while nothing is reported; where
+         *     the previous value is undefined, the region takes the new one, and a region with neither
+         *     stays without index. The index is computed from every report, with nothing kept, the first
+         *     time, after the partition changes, and after a change to the weighting function or to what
+         *     it reads of the characteristics.
+         */
+        IndexSmoothing: {
+            halfLifeMinutes: components["schemas"]["IndexHalfLifeMinutes"];
+            /**
+             * Format: double
+             * @description The value a region drifts towards while no report is filed in it, such as 0.
+             */
+            restValue: number;
+        };
+        /**
+         * Format: int32
          * @description An index snapshot's id, assigned by the API. Never changes and is never reused.
          */
         IndexSnapshotId: number;
@@ -1011,7 +1037,7 @@ export interface components {
             /** @description A new phenomenon starts with 60. */
             refreshIntervalMinutes: components["schemas"]["RefreshIntervalMinutes"];
             /** @description Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null. */
-            previousIndexWeightPercent: components["schemas"]["PreviousIndexWeightPercent"] | null;
+            indexSmoothing: components["schemas"]["IndexSmoothing"] | null;
             /** @description Null: none yet, which only a draft may have. A new phenomenon starts with null. */
             indexColorStops: components["schemas"]["IndexColorStopsItem"] | null;
             status: components["schemas"]["PhenomenonStatus"];
@@ -1027,7 +1053,7 @@ export interface components {
         };
         /**
          * @description A new definition for an existing phenomenon. It replaces the previous one as a whole,
-         *     except that an omitted categoryId, refreshIntervalMinutes, previousIndexWeightPercent or
+         *     except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
          *     indexColorStops keeps its current value.
          */
         PhenomenonChange: {
@@ -1049,8 +1075,8 @@ export interface components {
             categoryId?: components["schemas"]["CategoryId"] | null;
             /** @description Omitted: the current interval is kept, so a client that does not know this field cannot reset it. */
             refreshIntervalMinutes?: components["schemas"]["RefreshIntervalMinutes"];
-            /** @description Omitted: the current weight is kept, so a client that does not know this field cannot reset it. Null stops smoothing. */
-            previousIndexWeightPercent?: components["schemas"]["PreviousIndexWeightPercent"] | null;
+            /** @description Omitted: the current smoothing is kept, so a client that does not know this field cannot reset it. Null stops smoothing. */
+            indexSmoothing?: components["schemas"]["IndexSmoothing"] | null;
             /**
              * @description Omitted: the current stops are kept, so a client that does not know this field cannot
              *     clear them. `null`: the phenomenon is left without stops, which only a draft may be.
@@ -1147,18 +1173,6 @@ export interface components {
             baseRevision: number;
             status: components["schemas"]["PhenomenonStatus"];
         };
-        /**
-         * Format: int32
-         * @description How much of the previous index each recomputation keeps, as a percentage, when the index
-         *     is smoothed. A smoothed recomputation evaluates the weighting function over only the
-         *     reports filed since the previous one, and gives each region
-         *     `(100 - weight)% of that value + weight% of its previous index`. So reports lose influence
-         *     over time, and how fast depends on both this weight and the refresh interval. Where either
-         *     value is undefined, the region keeps the other. The index is computed from every report,
-         *     with nothing kept, the first time, after the partition changes, and after a change to the
-         *     weighting function or to what it reads of the characteristics. From 1 to 99.
-         */
-        PreviousIndexWeightPercent: number;
         /**
          * Format: int32
          * @description How often, in minutes, the index of a phenomenon is recomputed for every region of the
