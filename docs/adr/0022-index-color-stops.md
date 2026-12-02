@@ -49,8 +49,9 @@ not the same as a low one.
 **Stops are part of the definition**, saved under the same revision and handled like the
 category (ADR 0020): a new phenomenon starts without them, an omitted value on update keeps
 the current one, and a published or archived phenomenon always has them, so publishing
-without them is refused. They do not change the weighting key of ADR 0021, so changing them
-recomputes nothing.
+without them is refused. Like a rename, a change of stops leaves the weighting key of
+ADR 0021 alone: a smoothed index only records the new revision, and no value moves. The
+colours are applied by the client, so the map repaints as soon as it reads the new stops.
 
 **The index is read through `GET /phenomena/{id}/index`**, public like the phenomenon,
 which returns the last complete computation. A client matches regions by id, because
@@ -63,7 +64,7 @@ Good:
 - A region is red because its value is worrying, not because it is the worst of the map.
 - Colours are comparable over time and across the regions of one map.
 - Every map uses the same palette and the same "no index" style.
-- Changing the stops repaints the map immediately, with no recomputation.
+- Changing the stops repaints the map at once and never moves an index value.
 
 Bad, and accepted deliberately:
 
