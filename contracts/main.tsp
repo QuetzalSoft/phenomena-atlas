@@ -563,6 +563,18 @@ scalar RefreshIntervalMinutes extends int32;
 scalar PreviousIndexWeightPercent extends int32;
 
 @doc("""
+  Where a phenomenon's map turns from green to red, as index values. The first stop is
+  painted the greenest and the last the reddest, and the stops between them take evenly
+  spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+  interpolated; an index beyond the first or the last stop takes its colour. Stops are
+  finite and strictly increasing, or strictly decreasing when a higher index is better.
+  From 2 to 7 stops.
+  """)
+@minItems(2)
+@maxItems(7)
+model IndexColorStops is float64[];
+
+@doc("""
   Where a phenomenon is in its life:
   
   - `draft`: being defined. Only admins see it, and it accepts no reports.
@@ -802,6 +814,9 @@ model Phenomenon {
   @doc("Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null.")
   previousIndexWeightPercent: PreviousIndexWeightPercent | null;
 
+  @doc("Null: none yet, which only a draft may have. A new phenomenon starts with null.")
+  indexColorStops: IndexColorStops | null;
+
   status: PhenomenonStatus;
 
   @doc("Grows by one on every change. Send it back as `baseRevision` to change the phenomenon.")
@@ -819,8 +834,8 @@ model PhenomenonList {
 
 @doc("""
   A new definition for an existing phenomenon. It replaces the previous one as a whole,
-  except that an omitted categoryId, refreshIntervalMinutes or previousIndexWeightPercent
-  keeps its current value.
+  except that an omitted categoryId, refreshIntervalMinutes, previousIndexWeightPercent or
+  indexColorStops keeps its current value.
   """)
 model PhenomenonChange {
   @doc("The revision the change was made against. It must still be the latest.")
@@ -840,6 +855,12 @@ model PhenomenonChange {
 
   @doc("Omitted: the current weight is kept, so a client that does not know this field cannot reset it. Null stops smoothing.")
   previousIndexWeightPercent?: PreviousIndexWeightPercent | null;
+
+  @doc("""
+    Omitted: the current stops are kept, so a client that does not know this field cannot
+    clear them. `null`: the phenomenon is left without stops, which only a draft may be.
+    """)
+  indexColorStops?: IndexColorStops | null;
 }
 
 @doc("A change of a phenomenon's status.")
@@ -849,6 +870,42 @@ model PhenomenonStatusChange {
   baseRevision: int32;
 
   status: PhenomenonStatus;
+}
+
+@doc("One region's value in a phenomenon index.")
+model RegionIndex {
+  regionId: RegionId;
+
+  @doc("""
+    Null: the weighting function is undefined in this region, such as a division by zero
+    or a mean over no values. Not the same as 0.
+    """)
+  value: float64 | null;
+}
+
+@doc("""
+  The last complete computation of a phenomenon's index, one value per region of the
+  partition version it used.
+  """)
+model PhenomenonIndex {
+  phenomenonId: PhenomenonId;
+
+  @doc("When the computation started.")
+  computedAt: utcDateTime;
+
+  @doc("The revision of the phenomenon it used.")
+  @minValue(1)
+  phenomenonRevision: int32;
+
+  @doc("""
+    The version of the region partition it used. Right after the partition changes it may
+    be older than the current one until the next computation, so a client matches regions
+    by id and treats a current region with no entry as having no index.
+    """)
+  @minValue(1)
+  partitionVersion: int32;
+
+  regions: RegionIndex[];
 }
 
 @doc("""
@@ -876,6 +933,10 @@ model PhenomenonStatusChange {
     `/categoryId`.
   - `phenomenon_without_category`: a published or archived phenomenon left without a
     category. `details.path` is `/categoryId`.
+  - `invalid_index_color_stops`: the stops are neither strictly increasing nor strictly
+    decreasing. `details.path` is `/indexColorStops`.
+  - `phenomenon_without_index_color_stops`: a published or archived phenomenon left
+    without stops. `details.path` is `/indexColorStops`.
   """)
 @route("/phenomena")
 namespace Phenomena {
@@ -953,6 +1014,8 @@ namespace Phenomena {
     
     - 400 `incomplete_weighting_function`: publishing a function with a blank.
     - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+    - 400 `phenomenon_without_index_color_stops`: publishing a phenomenon that has no
+      index color stops.
     - 409 `invalid_status_transition`: any other change of status.
     - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
     """)
@@ -988,6 +1051,21 @@ namespace Phenomena {
     | ForbiddenError
     | NotFoundError
     | ConflictError;
+
+  @doc("""
+    Returns the last complete computation of a phenomenon's index, which is what its map
+    paints. Visible like the phenomenon itself: for a phenomenon the caller cannot see the
+    API answers 404 with the code `phenomenon_not_found`. Before its first computation it
+    answers 404 with the code `index_not_computed`.
+    """)
+  @summary("A phenomenon's index.")
+  @route("/{phenomenonId}/index")
+  @get
+  @useAuth(NoAuth | BearerAuth)
+  op getPhenomenonIndex(@path phenomenonId: PhenomenonId):
+    | PhenomenonIndex
+    | BadRequestError
+    | NotFoundError;
 }
 
 // Incident reports

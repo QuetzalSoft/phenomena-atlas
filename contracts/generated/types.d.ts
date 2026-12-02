@@ -355,6 +355,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/phenomena/{phenomenonId}/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A phenomenon's index.
+         * @description Returns the last complete computation of a phenomenon's index, which is what its map
+         *     paints. Visible like the phenomenon itself: for a phenomenon the caller cannot see the
+         *     API answers 404 with the code `phenomenon_not_found`. Before its first computation it
+         *     answers 404 with the code `index_not_computed`.
+         */
+        get: operations["Phenomena_getPhenomenonIndex"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/phenomena/{phenomenonId}/status": {
         parameters: {
             query?: never;
@@ -371,6 +394,8 @@ export interface paths {
          *
          *     - 400 `incomplete_weighting_function`: publishing a function with a blank.
          *     - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+         *     - 400 `phenomenon_without_index_color_stops`: publishing a phenomenon that has no
+         *       index color stops.
          *     - 409 `invalid_status_transition`: any other change of status.
          *     - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
          */
@@ -790,6 +815,24 @@ export interface components {
             /** @description Pass as `cursor` to get the next page. Absent on the last page. */
             nextCursor?: string;
         };
+        /**
+         * @description Where a phenomenon's map turns from green to red, as index values. The first stop is
+         *     painted the greenest and the last the reddest, and the stops between them take evenly
+         *     spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+         *     interpolated; an index beyond the first or the last stop takes its colour. Stops are
+         *     finite and strictly increasing, or strictly decreasing when a higher index is better.
+         *     From 2 to 7 stops.
+         */
+        IndexColorStops: number[];
+        /**
+         * @description Where a phenomenon's map turns from green to red, as index values. The first stop is
+         *     painted the greenest and the last the reddest, and the stops between them take evenly
+         *     spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+         *     interpolated; an index beyond the first or the last stop takes its colour. Stops are
+         *     finite and strictly increasing, or strictly decreasing when a higher index is better.
+         *     From 2 to 7 stops.
+         */
+        IndexColorStopsItem: number[];
         /** @description One municipality of the metropolitan area, with its INEGI boundary. */
         Municipality: {
             /** @enum {string} */
@@ -909,6 +952,8 @@ export interface components {
             refreshIntervalMinutes: components["schemas"]["RefreshIntervalMinutes"];
             /** @description Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null. */
             previousIndexWeightPercent: components["schemas"]["PreviousIndexWeightPercent"] | null;
+            /** @description Null: none yet, which only a draft may have. A new phenomenon starts with null. */
+            indexColorStops: components["schemas"]["IndexColorStopsItem"] | null;
             status: components["schemas"]["PhenomenonStatus"];
             /**
              * Format: int32
@@ -922,8 +967,8 @@ export interface components {
         };
         /**
          * @description A new definition for an existing phenomenon. It replaces the previous one as a whole,
-         *     except that an omitted categoryId, refreshIntervalMinutes or previousIndexWeightPercent
-         *     keeps its current value.
+         *     except that an omitted categoryId, refreshIntervalMinutes, previousIndexWeightPercent or
+         *     indexColorStops keeps its current value.
          */
         PhenomenonChange: {
             /**
@@ -946,6 +991,11 @@ export interface components {
             refreshIntervalMinutes?: components["schemas"]["RefreshIntervalMinutes"];
             /** @description Omitted: the current weight is kept, so a client that does not know this field cannot reset it. Null stops smoothing. */
             previousIndexWeightPercent?: components["schemas"]["PreviousIndexWeightPercent"] | null;
+            /**
+             * @description Omitted: the current stops are kept, so a client that does not know this field cannot
+             *     clear them. `null`: the phenomenon is left without stops, which only a draft may be.
+             */
+            indexColorStops?: components["schemas"]["IndexColorStops"] | null;
         };
         /** @description What an admin defines about a phenomenon. */
         PhenomenonDefinition: {
@@ -975,6 +1025,31 @@ export interface components {
          * @description A phenomenon's id. Assigned by the API, never changed and never reused.
          */
         PhenomenonId: number;
+        /**
+         * @description The last complete computation of a phenomenon's index, one value per region of the
+         *     partition version it used.
+         */
+        PhenomenonIndex: {
+            phenomenonId: components["schemas"]["PhenomenonId"];
+            /**
+             * Format: date-time
+             * @description When the computation started.
+             */
+            computedAt: string;
+            /**
+             * Format: int32
+             * @description The revision of the phenomenon it used.
+             */
+            phenomenonRevision: number;
+            /**
+             * Format: int32
+             * @description The version of the region partition it used. Right after the partition changes it may
+             *     be older than the current one until the next computation, so a client matches regions
+             *     by id and treats a current region with no entry as having no index.
+             */
+            partitionVersion: number;
+            regions: components["schemas"]["RegionIndex"][];
+        };
         /** @description The phenomena the caller can see, by name. */
         PhenomenonList: {
             items: components["schemas"]["Phenomenon"][];
@@ -1047,6 +1122,15 @@ export interface components {
          * @description A region's id. Assigned by the API, never changed and never reused.
          */
         RegionId: number;
+        /** @description One region's value in a phenomenon index. */
+        RegionIndex: {
+            regionId: components["schemas"]["RegionId"];
+            /**
+             * @description Null: the weighting function is undefined in this region, such as a division by zero
+             *     or a mean over no values. Not the same as 0.
+             */
+            value: number | null;
+        };
         /**
          * @description The regions of one partition version. Together they cover the metropolitan area
          *     exactly, with no overlap.
@@ -2287,6 +2371,46 @@ export interface operations {
              *     version the request was based on, or the value asked for is already taken.
              */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Phenomena_getPhenomenonIndex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhenomenonIndex"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -18,7 +18,7 @@ happen before the first endpoint is written, because the contract depends on it.
 Something the atlas maps, such as gender violence or contaminated water in the
 metropolitan area. Each one has its own map, painted by its phenomenon index. It has an
 id, a name, a description, a status, a category, a set of characteristics, a weighting
-function, a refresh interval and, optionally, a smoothing weight. The id is a positive
+function, a refresh interval, index color stops and, optionally, a smoothing weight. The id is a positive
 integer assigned by the API that never changes and is never reused.
 
 Phenomena are generic: what is recorded about each one and how its index is computed are
@@ -94,6 +94,16 @@ the rest of the new value, so older reports fade. It starts again from every rep
 first time, after the region partition changes and after the weighting function, or what it
 reads of the characteristics, changes. See ADR 0021.
 
+### Index color stops
+
+Where a phenomenon's map turns from green to red: a list of 2 to 7 index values, strictly
+increasing, or strictly decreasing when a higher index is better. The first is painted the
+greenest, the last the reddest, and those between take evenly spaced colours of one fixed
+ramp through yellow. Between stops the colour is interpolated, and an index beyond the first
+or the last stop takes its colour. A region with no index is painted apart, never green.
+An admin sets them; a draft may have none, a published or archived phenomenon always has
+them. See ADR 0022.
+
 ### Incident report
 
 An account's statement that something related to one phenomenon happened. It records the
@@ -109,12 +119,13 @@ by their own author. See `roles.md` and ADR 0013.
 
 The value the weighting function of a phenomenon gives each region of the current region
 partition, from the incident reports filed in that region. It is what the maps paint,
-and everyone can see it, anonymous visitors included. A region where the function is
+through the phenomenon's index color stops, and everyone can see it, anonymous visitors included. A region where the function is
 undefined, such as a division by zero, has no index, which is not the same as an index of
 0. It is stored and recomputed in the background (see Index computation), and everyone sees the
 last complete computation. A phenomenon with a smoothing weight blends each computation
 with its previous index. Incident reports filed in a region that a later partition version
-retired count in the current region that overlaps most with it. See ADR 0016 and ADR 0021.
+retired count in the current region that overlaps most with it. See ADR 0016, ADR 0021 and
+ADR 0022.
 
 ### Index computation
 
