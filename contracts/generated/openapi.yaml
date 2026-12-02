@@ -1090,6 +1090,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-minimum-role: analyst
+  /phenomena/{phenomenonId}/index:
+    get:
+      operationId: Phenomena_getPhenomenonIndex
+      summary: A phenomenon's index.
+      description: |-
+        Returns the last complete computation of a phenomenon's index, which is what its map
+        paints. Visible like the phenomenon itself: for a phenomenon the caller cannot see the
+        API answers 404 with the code `phenomenon_not_found`. Before its first computation it
+        answers 404 with the code `index_not_computed`.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhenomenonIndex'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - {}
+        - BearerAuth: []
   /phenomena/{phenomenonId}/status:
     put:
       operationId: Phenomena_changePhenomenonStatus
@@ -1101,6 +1138,8 @@ paths:
 
         - 400 `incomplete_weighting_function`: publishing a function with a blank.
         - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+        - 400 `phenomenon_without_index_color_stops`: publishing a phenomenon that has no
+          index color stops.
         - 409 `invalid_status_transition`: any other change of status.
         - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
       parameters:
@@ -1950,6 +1989,34 @@ components:
           type: string
           description: Pass as `cursor` to get the next page. Absent on the last page.
       description: One page of incident reports, most recently filed first.
+    IndexColorStops:
+      type: array
+      items:
+        type: number
+        format: double
+      minItems: 2
+      maxItems: 7
+      description: |-
+        Where a phenomenon's map turns from green to red, as index values. The first stop is
+        painted the greenest and the last the reddest, and the stops between them take evenly
+        spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+        interpolated; an index beyond the first or the last stop takes its colour. Stops are
+        finite and strictly increasing, or strictly decreasing when a higher index is better.
+        From 2 to 7 stops.
+    IndexColorStopsItem:
+      type: array
+      items:
+        type: number
+        format: double
+      minItems: 2
+      maxItems: 7
+      description: |-
+        Where a phenomenon's map turns from green to red, as index values. The first stop is
+        painted the greenest and the last the reddest, and the stops between them take evenly
+        spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+        interpolated; an index beyond the first or the last stop takes its colour. Stops are
+        finite and strictly increasing, or strictly decreasing when a higher index is better.
+        From 2 to 7 stops.
     Municipality:
       type: object
       required:
@@ -2157,6 +2224,7 @@ components:
         - weightingFunction
         - refreshIntervalMinutes
         - previousIndexWeightPercent
+        - indexColorStops
         - status
         - revision
         - createdAt
@@ -2193,6 +2261,11 @@ components:
             - $ref: '#/components/schemas/PreviousIndexWeightPercent'
             - type: 'null'
           description: 'Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null.'
+        indexColorStops:
+          anyOf:
+            - $ref: '#/components/schemas/IndexColorStopsItem'
+            - type: 'null'
+          description: 'Null: none yet, which only a draft may have. A new phenomenon starts with null.'
         status:
           $ref: '#/components/schemas/PhenomenonStatus'
         revision:
@@ -2252,10 +2325,17 @@ components:
             - $ref: '#/components/schemas/PreviousIndexWeightPercent'
             - type: 'null'
           description: 'Omitted: the current weight is kept, so a client that does not know this field cannot reset it. Null stops smoothing.'
+        indexColorStops:
+          anyOf:
+            - $ref: '#/components/schemas/IndexColorStops'
+            - type: 'null'
+          description: |-
+            Omitted: the current stops are kept, so a client that does not know this field cannot
+            clear them. `null`: the phenomenon is left without stops, which only a draft may be.
       description: |-
         A new definition for an existing phenomenon. It replaces the previous one as a whole,
-        except that an omitted categoryId, refreshIntervalMinutes or previousIndexWeightPercent
-        keeps its current value.
+        except that an omitted categoryId, refreshIntervalMinutes, previousIndexWeightPercent or
+        indexColorStops keeps its current value.
     PhenomenonDefinition:
       type: object
       required:
@@ -2316,6 +2396,41 @@ components:
       format: int32
       minimum: 1
       description: A phenomenon's id. Assigned by the API, never changed and never reused.
+    PhenomenonIndex:
+      type: object
+      required:
+        - phenomenonId
+        - computedAt
+        - phenomenonRevision
+        - partitionVersion
+        - regions
+      properties:
+        phenomenonId:
+          $ref: '#/components/schemas/PhenomenonId'
+        computedAt:
+          type: string
+          format: date-time
+          description: When the computation started.
+        phenomenonRevision:
+          type: integer
+          format: int32
+          minimum: 1
+          description: The revision of the phenomenon it used.
+        partitionVersion:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |-
+            The version of the region partition it used. Right after the partition changes it may
+            be older than the current one until the next computation, so a client matches regions
+            by id and treats a current region with no entry as having no index.
+        regions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RegionIndex'
+      description: |-
+        The last complete computation of a phenomenon's index, one value per region of the
+        partition version it used.
     PhenomenonList:
       type: object
       required:
@@ -2435,6 +2550,23 @@ components:
       format: int32
       minimum: 1
       description: A region's id. Assigned by the API, never changed and never reused.
+    RegionIndex:
+      type: object
+      required:
+        - regionId
+        - value
+      properties:
+        regionId:
+          $ref: '#/components/schemas/RegionId'
+        value:
+          anyOf:
+            - type: number
+              format: double
+            - type: 'null'
+          description: |-
+            Null: the weighting function is undefined in this region, such as a division by zero
+            or a mean over no values. Not the same as 0.
+      description: One region's value in a phenomenon index.
     RegionPartition:
       type: object
       required:
