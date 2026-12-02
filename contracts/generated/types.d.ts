@@ -278,7 +278,8 @@ export interface paths {
          * Create a phenomenon.
          * @description Creates a phenomenon as a draft, at revision 1. A new phenomenon usually starts with
          *     no characteristics and a `blank` weighting function. It starts with a refresh interval
-         *     of 60 minutes, changed by updating the phenomenon.
+         *     of 60 minutes and an index that is not smoothed, both changed by updating the
+         *     phenomenon.
          */
         post: operations["Phenomena_createPhenomenon"];
         delete?: never;
@@ -906,6 +907,8 @@ export interface components {
             categoryId?: components["schemas"]["CategoryId"];
             /** @description A new phenomenon starts with 60. */
             refreshIntervalMinutes: components["schemas"]["RefreshIntervalMinutes"];
+            /** @description Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null. */
+            previousIndexWeightPercent: components["schemas"]["PreviousIndexWeightPercent"] | null;
             status: components["schemas"]["PhenomenonStatus"];
             /**
              * Format: int32
@@ -919,7 +922,8 @@ export interface components {
         };
         /**
          * @description A new definition for an existing phenomenon. It replaces the previous one as a whole,
-         *     except that an omitted categoryId or refreshIntervalMinutes keeps its current value.
+         *     except that an omitted categoryId, refreshIntervalMinutes or previousIndexWeightPercent
+         *     keeps its current value.
          */
         PhenomenonChange: {
             /**
@@ -940,6 +944,8 @@ export interface components {
             categoryId?: components["schemas"]["CategoryId"] | null;
             /** @description Omitted: the current interval is kept, so a client that does not know this field cannot reset it. */
             refreshIntervalMinutes?: components["schemas"]["RefreshIntervalMinutes"];
+            /** @description Omitted: the current weight is kept, so a client that does not know this field cannot reset it. Null stops smoothing. */
+            previousIndexWeightPercent?: components["schemas"]["PreviousIndexWeightPercent"] | null;
         };
         /** @description What an admin defines about a phenomenon. */
         PhenomenonDefinition: {
@@ -991,6 +997,18 @@ export interface components {
             baseRevision: number;
             status: components["schemas"]["PhenomenonStatus"];
         };
+        /**
+         * Format: int32
+         * @description How much of the previous index each recomputation keeps, as a percentage, when the index
+         *     is smoothed. A smoothed recomputation evaluates the weighting function over only the
+         *     reports filed since the previous one, and gives each region
+         *     `(100 - weight)% of that value + weight% of its previous index`. So reports lose influence
+         *     over time, and how fast depends on both this weight and the refresh interval. Where either
+         *     value is undefined, the region keeps the other. The index is computed from every report,
+         *     with nothing kept, the first time, after the partition changes, and after a change to the
+         *     weighting function or to what it reads of the characteristics. From 1 to 99.
+         */
+        PreviousIndexWeightPercent: number;
         /**
          * Format: int32
          * @description How often, in minutes, the index of a phenomenon is recomputed for every region of the
