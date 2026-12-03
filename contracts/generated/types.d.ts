@@ -725,6 +725,11 @@ export interface components {
             /** @description A retired option is kept on existing reports but not offered for new ones. */
             retired: boolean;
         };
+        /**
+         * @description How a contact is reached: a phone call or a WhatsApp chat.
+         * @enum {string}
+         */
+        ContactChannel: "phone" | "whatsapp";
         /** @description A calendar date. Recorded with the report, but not usable in the weighting function. */
         DateCharacteristic: {
             /**
@@ -886,6 +891,27 @@ export interface components {
          */
         IndexHalfLifeMinutes: number;
         /**
+         * @description What a region whose index reached one color stop is told: the name of its level and what to
+         *     do. A region is at the level of the last stop its index reached, in the direction the stops
+         *     run: the first stop when the index has not reached the second. A region with no index is at
+         *     no level. See ../docs/adr/0026-index-levels.md.
+         */
+        IndexLevel: {
+            /** @description Such as `bajo`, `medio` or `alto`. */
+            name: string;
+            /**
+             * @description What to do, and where to report or ask for help, shown with the region. Plain text, phone
+             *     numbers included, such as `Si necesitas ayuda, llama al 911`. May be empty.
+             */
+            recommendation: string;
+            /** @description Whom to call or write to, shown as links. May be empty. */
+            contacts: components["schemas"]["LevelContact"][];
+        };
+        /** @description One level per index color stop, in the same order. */
+        IndexLevels: components["schemas"]["IndexLevel"][];
+        /** @description One level per index color stop, in the same order. */
+        IndexLevelsItem: components["schemas"]["IndexLevel"][];
+        /**
          * @description How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
          *     weighting function over only the reports filed since the previous one, and gives each
          *     region `(1 - k) * new + k * previous`, where `k = 0.5 ^ (t / halfLifeMinutes)` and `t` is
@@ -918,6 +944,18 @@ export interface components {
              * @description When the computation started.
              */
             computedAt: string;
+        };
+        /** @description Someone to call or write to from a region at a level, such as an emergency line. */
+        LevelContact: {
+            /** @description Who answers, such as `Emergencias` or `SIAPATEL`. */
+            label: string;
+            channel: components["schemas"]["ContactChannel"];
+            /**
+             * @description Digits, optionally with spaces and a leading `+`, such as `911` or `33 5164 4440`. A
+             *     WhatsApp number starts with `+` and its country code, such as `+52 33 5164 4440`, or it is
+             *     refused with `whatsapp_number_without_country_code`.
+             */
+            number: string;
         };
         /** @description One municipality of the metropolitan area, with its INEGI boundary. */
         Municipality: {
@@ -1040,6 +1078,11 @@ export interface components {
             indexSmoothing: components["schemas"]["IndexSmoothing"] | null;
             /** @description Null: none yet, which only a draft may have. A new phenomenon starts with null. */
             indexColorStops: components["schemas"]["IndexColorStopsItem"] | null;
+            /**
+             * @description One per color stop, in the same order. Null: the map shows no level or recommendation for
+             *     its regions. A new phenomenon starts with null.
+             */
+            indexLevels: components["schemas"]["IndexLevelsItem"] | null;
             status: components["schemas"]["PhenomenonStatus"];
             /**
              * Format: int32
@@ -1053,8 +1096,8 @@ export interface components {
         };
         /**
          * @description A new definition for an existing phenomenon. It replaces the previous one as a whole,
-         *     except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
-         *     indexColorStops keeps its current value.
+         *     except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing,
+         *     indexColorStops or indexLevels keeps its current value.
          */
         PhenomenonChange: {
             /**
@@ -1082,6 +1125,12 @@ export interface components {
              *     clear them. `null`: the phenomenon is left without stops, which only a draft may be.
              */
             indexColorStops?: components["schemas"]["IndexColorStops"] | null;
+            /**
+             * @description Omitted: the current levels are kept, so a client that does not know this field cannot
+             *     clear them. `null`: the phenomenon is left without levels. Their number must equal the
+             *     number of color stops the phenomenon has after the change.
+             */
+            indexLevels?: components["schemas"]["IndexLevels"] | null;
         };
         /** @description What an admin defines about a phenomenon. */
         PhenomenonDefinition: {

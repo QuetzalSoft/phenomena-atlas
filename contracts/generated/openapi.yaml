@@ -1806,6 +1806,12 @@ components:
           type: boolean
           description: A retired option is kept on existing reports but not offered for new ones.
       description: One option of a choice characteristic.
+    ContactChannel:
+      type: string
+      enum:
+        - phone
+        - whatsapp
+      description: 'How a contact is reached: a phone call or a WhatsApp chat.'
     DateCharacteristic:
       type: object
       required:
@@ -2104,6 +2110,50 @@ components:
       description: |-
         The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
         of its weight. From 1 minute to 365 days.
+    IndexLevel:
+      type: object
+      required:
+        - name
+        - recommendation
+        - contacts
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: \S
+          description: Such as `bajo`, `medio` or `alto`.
+        recommendation:
+          type: string
+          maxLength: 500
+          description: |-
+            What to do, and where to report or ask for help, shown with the region. Plain text, phone
+            numbers included, such as `Si necesitas ayuda, llama al 911`. May be empty.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/LevelContact'
+          maxItems: 5
+          description: Whom to call or write to, shown as links. May be empty.
+      description: |-
+        What a region whose index reached one color stop is told: the name of its level and what to
+        do. A region is at the level of the last stop its index reached, in the direction the stops
+        run: the first stop when the index has not reached the second. A region with no index is at
+        no level. See ../docs/adr/0026-index-levels.md.
+    IndexLevels:
+      type: array
+      items:
+        $ref: '#/components/schemas/IndexLevel'
+      minItems: 2
+      maxItems: 7
+      description: One level per index color stop, in the same order.
+    IndexLevelsItem:
+      type: array
+      items:
+        $ref: '#/components/schemas/IndexLevel'
+      minItems: 2
+      maxItems: 7
+      description: One level per index color stop, in the same order.
     IndexSmoothing:
       type: object
       required:
@@ -2145,6 +2195,29 @@ components:
           format: date-time
           description: When the computation started.
       description: One saved computation of a phenomenon's index, by when it was made.
+    LevelContact:
+      type: object
+      required:
+        - label
+        - channel
+        - number
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: \S
+          description: Who answers, such as `Emergencias` or `SIAPATEL`.
+        channel:
+          $ref: '#/components/schemas/ContactChannel'
+        number:
+          type: string
+          pattern: ^\+?[0-9][0-9 ]{1,18}[0-9]$
+          description: |-
+            Digits, optionally with spaces and a leading `+`, such as `911` or `33 5164 4440`. A
+            WhatsApp number starts with `+` and its country code, such as `+52 33 5164 4440`, or it is
+            refused with `whatsapp_number_without_country_code`.
+      description: Someone to call or write to from a region at a level, such as an emergency line.
     Municipality:
       type: object
       required:
@@ -2353,6 +2426,7 @@ components:
         - refreshIntervalMinutes
         - indexSmoothing
         - indexColorStops
+        - indexLevels
         - status
         - revision
         - createdAt
@@ -2394,6 +2468,13 @@ components:
             - $ref: '#/components/schemas/IndexColorStopsItem'
             - type: 'null'
           description: 'Null: none yet, which only a draft may have. A new phenomenon starts with null.'
+        indexLevels:
+          anyOf:
+            - $ref: '#/components/schemas/IndexLevelsItem'
+            - type: 'null'
+          description: |-
+            One per color stop, in the same order. Null: the map shows no level or recommendation for
+            its regions. A new phenomenon starts with null.
         status:
           $ref: '#/components/schemas/PhenomenonStatus'
         revision:
@@ -2460,10 +2541,18 @@ components:
           description: |-
             Omitted: the current stops are kept, so a client that does not know this field cannot
             clear them. `null`: the phenomenon is left without stops, which only a draft may be.
+        indexLevels:
+          anyOf:
+            - $ref: '#/components/schemas/IndexLevels'
+            - type: 'null'
+          description: |-
+            Omitted: the current levels are kept, so a client that does not know this field cannot
+            clear them. `null`: the phenomenon is left without levels. Their number must equal the
+            number of color stops the phenomenon has after the change.
       description: |-
         A new definition for an existing phenomenon. It replaces the previous one as a whole,
-        except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
-        indexColorStops keeps its current value.
+        except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing,
+        indexColorStops or indexLevels keeps its current value.
     PhenomenonDefinition:
       type: object
       required:
