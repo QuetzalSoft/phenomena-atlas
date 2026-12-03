@@ -41,10 +41,10 @@ value `es` or `en`. It is what the API uses to choose the language of the mail i
 minimum role `user`), sets the language of the calling account. No operation changes the
 language of another account, admins included. The `Account` model carries `locale`.
 
-**A new account starts with the language the person was using.** The web sends the language
-of its cookie to Keycloak as `ui_locales` when it starts a sign-in or a sign-up, and the
-account is created from the `locale` claim of the first token when it is `es` or `en`, and
-with `es` otherwise.
+**A new account starts with the language the person was using.** The web sends that
+language to Keycloak as `ui_locales` when it starts a sign-in or a sign-up: the one in the
+cookie, or else the one the browser prefers, or else Spanish. The account is created from the
+`locale` claim of the first token when it is `es` or `en`, and with `es` otherwise.
 
 **Keycloak gets a copy.** `updateMyLocale` writes Keycloak's `locale` attribute first and
 the local row after, the same order and the same failure codes as ADR 0014 (503
@@ -95,5 +95,7 @@ Bad, and accepted deliberately:
 - The end-to-end tests find elements by text, so they need the language fixed, or to find
   elements by role and test id.
 - Keycloak's translations live in the realm file and are a second place to update.
-- The first token of a sign-up carries the language only if Keycloak's `locale` claim is
-  enabled in the realm, which has to be checked when it is implemented.
+- The first token of a sign-up carries the language only because the realm maps Keycloak's
+  `locale` attribute to a `locale` claim. The realm file in the API repository and its copy
+  in the web repository's end-to-end tests both do; a realm without the mapping creates
+  every account in Spanish.
