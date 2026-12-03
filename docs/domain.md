@@ -152,6 +152,10 @@ calls the API with a valid token, and is keyed by the identity provider's id for
 keeps a copy of their username, name and email from that token, so admins can tell
 accounts apart. Credentials are not part of it; they stay in the identity provider.
 
+It also keeps the language its owner prefers, Spanish or English, which is the language of the
+mail the API sends to it and the one the web applies when the person is signed in. Only the
+owner changes it. See ADR 0025.
+
 ### Role
 
 What an account is allowed to do. There are three, in a hierarchy where each includes
