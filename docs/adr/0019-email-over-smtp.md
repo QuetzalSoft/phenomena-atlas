@@ -1,4 +1,4 @@
-# 0019 - Email is sent over SMTP, through Resend in deployments and Mailpit locally
+# 0019 - Email is sent over SMTP, through Gmail in deployments and Mailpit locally
 
 - Status: accepted
 - Date: 2026-11-30
@@ -11,16 +11,21 @@ sends nothing. The API cannot tell anyone that something happened to their accou
 an admin changing their details (ADR 0014). Issue #45 asks for both, and for the flows to be
 testable locally and end to end.
 
-Two senders need mail: Keycloak, which only speaks SMTP, and the API. The team chose Resend
-as the provider and verified a domain with it.
+Two senders need mail: Keycloak, which only speaks SMTP, and the API.
+
+The product has no domain of its own that a mail provider can verify. The team tried Resend
+first. Without a verified domain, Resend sends only from `onboarding@resend.dev` and only to
+the address that owns the Resend account, so a sign-up or a password reset would never reach
+anyone else. Gmail needs no domain: an account created for the product sends from its own
+address to anyone, once it has an app password.
 
 For the API, two options were considered:
 
-- **Resend's HTTP API, through its SDK.** It takes an idempotency key, so a retried job can
-  never send a mail twice. But Mailpit and other local catchers do not speak it, so local
+- **A provider's HTTP API, such as Resend's SDK.** It takes an idempotency key, so a
+  retried job can never send a mail twice. But Mailpit and other local catchers do not speak it, so local
   development and the tests would need a second adapter, and the one production uses would
   never run before production.
-- **SMTP, through `nodemailer`.** Resend accepts SMTP, as does any other provider and any
+- **SMTP, through `nodemailer`.** Gmail accepts SMTP, as does any other provider and any
   mail catcher. One adapter runs everywhere, and the tests exercise exactly what production
   runs. It has no idempotency key.
 
@@ -29,9 +34,11 @@ For the API, two options were considered:
 **Everything that sends mail speaks SMTP.** Keycloak and the API take the same settings:
 host, port, TLS mode, user, password and sender.
 
-**Deployments use Resend.** Host `smtp.resend.com`, port 465 with TLS (or 587 with
-STARTTLS), user `resend`, and a Resend API key with sending access as the password. The
-sender is an address on the domain verified in Resend. The key is deployment
+**Deployments use Gmail.** Host `smtp.gmail.com`, port 465 with TLS (or 587 with
+STARTTLS), the Gmail address as the user, and an app password of that account as the
+password. The account is one created for the product, never a person's own, with 2-Step
+Verification on, which Google requires before it issues an app password. The sender is the
+same Gmail address: Gmail replaces any other. The app password is deployment
 configuration, never in a repository.
 
 **Local development and the tests use Mailpit.** It catches every message and shows them in
@@ -69,6 +76,11 @@ Bad, and accepted deliberately:
   sign in again until they follow the link Keycloak sends to the new address. A session
   already open keeps working. A mistyped address locks the person out until an admin
   corrects it.
-- The Resend API key gives whoever holds it the right to send mail as the product's domain.
-  It must be limited to sending access, and rotated if it leaks.
+- Gmail sends at most about 500 mails a day from one account. That is enough while the
+  product is small; past it, mail is refused until the next day.
+- Mail comes from a `@gmail.com` address, not from the product's own domain. Moving to a
+  provider with a verified domain later, Resend or another, only changes the `SMTP_*`
+  settings.
+- The app password gives whoever holds it the right to send mail as that account. It is
+  revoked from the account's security settings, and replaced, if it leaks.
 - Mail goes out with a delay of a few seconds, the time pg-boss takes to pick up the job.
