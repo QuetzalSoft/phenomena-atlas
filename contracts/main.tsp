@@ -82,6 +82,15 @@ enum Role {
 }
 
 @doc("""
+  A language the product is available in. It is what the web interface and the mail the API
+  sends to an account use. See ../docs/adr/0025-language-preference-per-account.md.
+  """)
+enum Locale {
+  es,
+  en,
+}
+
+@doc("""
   A person known to the API, created the first time they call it with a valid token.
   The profile fields are copied from that token and refreshed when they change. The first
   name, last name and email can also be edited, with `updateMyProfile` and
@@ -109,8 +118,20 @@ model Account {
 
   role: Role;
 
+  @doc("""
+    The language the account's owner prefers. It decides the language of the mail the API
+    sends to the account. New accounts start in the language the person was using when they
+    first signed in, or in Spanish. Only the owner changes it, with `updateMyLocale`.
+    """)
+  locale: Locale;
+
   @doc("When the account was created.")
   createdAt: utcDateTime;
+}
+
+@doc("The language an account's owner chooses.")
+model AccountLocale {
+  locale: Locale;
 }
 
 @doc("One page of accounts, oldest first.")
@@ -1367,6 +1388,28 @@ namespace Accounts {
     | BadRequestError
     | UnauthorizedError
     | ConflictError
+    | ServiceUnavailableError;
+
+  @doc("""
+    Changes the language of the caller's own account. It decides the language of the mail the
+    API sends to the account, and the web interface applies it when the person is signed in.
+    The change is written to the identity provider first, so that its own pages and mail match,
+    and then to the account. Nothing changes when the request fails.
+    
+    No operation changes the language of another account, admins included.
+    
+    A value that is not one of the languages answers 400 `invalid_request`, as everywhere
+    else. An identity provider that could not be reached, or that failed, answers 503
+    `account_update_unavailable`.
+    """)
+  @summary("Choose the caller's own language.")
+  @route("/me/locale")
+  @put
+  @extension("x-minimum-role", "user")
+  op updateMyLocale(@body body: AccountLocale):
+    | Account
+    | BadRequestError
+    | UnauthorizedError
     | ServiceUnavailableError;
 
   @doc("""

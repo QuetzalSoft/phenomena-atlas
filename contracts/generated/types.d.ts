@@ -71,6 +71,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/me/locale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose the caller's own language.
+         * @description Changes the language of the caller's own account. It decides the language of the mail the
+         *     API sends to the account, and the web interface applies it when the person is signed in.
+         *     The change is written to the identity provider first, so that its own pages and mail match,
+         *     and then to the account. Nothing changes when the request fails.
+         *
+         *     No operation changes the language of another account, admins included.
+         *
+         *     A value that is not one of the languages answers 400 `invalid_request`, as everywhere
+         *     else. An identity provider that could not be reached, or that failed, answers 503
+         *     `account_update_unavailable`.
+         */
+        put: operations["Accounts_updateMyLocale"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/me/profile": {
         parameters: {
             query?: never;
@@ -566,10 +595,20 @@ export interface components {
             email?: string;
             role: components["schemas"]["Role"];
             /**
+             * @description The language the account's owner prefers. It decides the language of the mail the API
+             *     sends to the account. New accounts start in the language the person was using when they
+             *     first signed in, or in Spanish. Only the owner changes it, with `updateMyLocale`.
+             */
+            locale: components["schemas"]["Locale"];
+            /**
              * Format: date-time
              * @description When the account was created.
              */
             createdAt: string;
+        };
+        /** @description The language an account's owner chooses. */
+        AccountLocale: {
+            locale: components["schemas"]["Locale"];
         };
         /** @description One page of accounts, oldest first. */
         AccountPage: {
@@ -919,6 +958,12 @@ export interface components {
              */
             computedAt: string;
         };
+        /**
+         * @description A language the product is available in. It is what the web interface and the mail the API
+         *     sends to an account use. See ../docs/adr/0025-language-preference-per-account.md.
+         * @enum {string}
+         */
+        Locale: "es" | "en";
         /** @description One municipality of the metropolitan area, with its INEGI boundary. */
         Municipality: {
             /** @enum {string} */
@@ -1494,6 +1539,61 @@ export interface operations {
             };
             /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Accounts_updateMyLocale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountLocale"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The access token is missing, invalid or expired. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The service could not complete the request right now. Nothing was changed, and the
+             *     request can be tried again.
+             */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
