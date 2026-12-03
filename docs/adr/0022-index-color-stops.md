@@ -1,6 +1,6 @@
 # 0022 - A phenomenon's map is painted through color stops an admin sets
 
-- Status: accepted
+- Status: accepted, amended by `0026-index-levels.md`
 - Date: 2026-12-01
 - Amends: `0012-configurable-phenomena.md`
 

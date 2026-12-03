@@ -105,6 +105,13 @@ or the last stop takes its colour. A region with no index is painted apart, neve
 An admin sets them; a draft may have none, a published or archived phenomenon always has
 them. See ADR 0022.
 
+### Index level
+
+What a region is told about where its index stands: a name, such as "alto", a
+recommendation of what to do, and up to 5 contacts to call or write to on WhatsApp. A
+phenomenon may have one level per index color stop, set by an admin. A region is at the
+level of the last stop its index reached; a region with no index is at no level. See ADR 0026.
+
 ### Incident report
 
 An account's statement that something related to one phenomenon happened. It records the

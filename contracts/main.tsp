@@ -587,6 +587,61 @@ model IndexSmoothing {
 @maxItems(7)
 model IndexColorStops is float64[];
 
+@doc("How a contact is reached: a phone call or a WhatsApp chat.")
+enum ContactChannel {
+  phone,
+  whatsapp,
+}
+
+@doc("Someone to call or write to from a region at a level, such as an emergency line.")
+model LevelContact {
+  @doc("Who answers, such as `Emergencias` or `SIAPATEL`.")
+  @minLength(1)
+  @maxLength(60)
+  @pattern("\\S")
+  label: string;
+
+  channel: ContactChannel;
+
+  @doc("""
+    Digits, optionally with spaces and a leading `+`, such as `911` or `33 5164 4440`. A
+    WhatsApp number starts with `+` and its country code, such as `+52 33 5164 4440`, or it is
+    refused with `whatsapp_number_without_country_code`.
+    """)
+  @pattern("^\\+?[0-9][0-9 ]{1,18}[0-9]$")
+  number: string;
+}
+
+@doc("""
+  What a region whose index reached one color stop is told: the name of its level and what to
+  do. A region is at the level of the last stop its index reached, in the direction the stops
+  run: the first stop when the index has not reached the second. A region with no index is at
+  no level. See ../docs/adr/0026-index-levels.md.
+  """)
+model IndexLevel {
+  @doc("Such as `bajo`, `medio` or `alto`.")
+  @minLength(1)
+  @maxLength(40)
+  @pattern("\\S")
+  name: string;
+
+  @doc("""
+    What to do, and where to report or ask for help, shown with the region. Plain text, phone
+    numbers included, such as `Si necesitas ayuda, llama al 911`. May be empty.
+    """)
+  @maxLength(500)
+  recommendation: string;
+
+  @doc("Whom to call or write to, shown as links. May be empty.")
+  @maxItems(5)
+  contacts: LevelContact[];
+}
+
+@doc("One level per index color stop, in the same order.")
+@minItems(2)
+@maxItems(7)
+model IndexLevels is IndexLevel[];
+
 @doc("""
   Where a phenomenon is in its life:
   
@@ -830,6 +885,12 @@ model Phenomenon {
   @doc("Null: none yet, which only a draft may have. A new phenomenon starts with null.")
   indexColorStops: IndexColorStops | null;
 
+  @doc("""
+    One per color stop, in the same order. Null: the map shows no level or recommendation for
+    its regions. A new phenomenon starts with null.
+    """)
+  indexLevels: IndexLevels | null;
+
   status: PhenomenonStatus;
 
   @doc("Grows by one on every change. Send it back as `baseRevision` to change the phenomenon.")
@@ -847,8 +908,8 @@ model PhenomenonList {
 
 @doc("""
   A new definition for an existing phenomenon. It replaces the previous one as a whole,
-  except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
-  indexColorStops keeps its current value.
+  except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing,
+  indexColorStops or indexLevels keeps its current value.
   """)
 model PhenomenonChange {
   @doc("The revision the change was made against. It must still be the latest.")
@@ -874,6 +935,13 @@ model PhenomenonChange {
     clear them. `null`: the phenomenon is left without stops, which only a draft may be.
     """)
   indexColorStops?: IndexColorStops | null;
+
+  @doc("""
+    Omitted: the current levels are kept, so a client that does not know this field cannot
+    clear them. `null`: the phenomenon is left without levels. Their number must equal the
+    number of color stops the phenomenon has after the change.
+    """)
+  indexLevels?: IndexLevels | null;
 }
 
 @doc("A change of a phenomenon's status.")
@@ -976,6 +1044,10 @@ model PhenomenonIndexHistory {
     decreasing. `details.path` is `/indexColorStops`.
   - `phenomenon_without_index_color_stops`: a published or archived phenomenon left
     without stops. `details.path` is `/indexColorStops`.
+  - `index_levels_mismatch`: there are levels and their number is not the number of color
+    stops, or there are levels and no stops. `details.path` is `/indexLevels`.
+  - `whatsapp_number_without_country_code`: a WhatsApp contact's number does not start with
+    `+`. `details.path` is `/indexLevels/1/contacts/0/number`, for example.
   """)
 @route("/phenomena")
 namespace Phenomena {
