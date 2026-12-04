@@ -43,6 +43,9 @@ The set of roles is fixed. Adding, removing or reshaping a role needs a new ADR.
 | Edit one's own account details | deny | allow | allow | allow |
 | Edit another account's details | deny | deny | deny | allow |
 | Choose one's own language, for the interface and the mail | deny | allow | allow | allow |
+| Follow a published phenomenon by mail, with a verified email; see, change and delete one's own subscriptions | deny | allow | allow | allow |
+| See one's own notification history | deny | allow | allow | allow |
+| Unsubscribe through the link in a notification mail | allow, holding the link | allow, holding the link | allow, holding the link | allow, holding the link |
 | Define new roles | deny | deny | deny | deny |
 
 Anything not in this table is denied until it is added here.

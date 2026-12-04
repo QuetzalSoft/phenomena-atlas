@@ -636,6 +636,50 @@ model IndexSmoothing {
 model IndexColorStops is float64[];
 
 @doc("""
+  How far back, in minutes, a region's new index is compared to decide whether it worsened.
+  Never shorter than the phenomenon's refresh interval, or there would be nothing to compare
+  with. From 5 minutes to 7 days, which is what the index history keeps whole.
+  """)
+@minValue(5)
+@maxValue(10080)
+scalar NotificationWindowMinutes extends int32;
+
+@doc("""
+  When the subscribers of a phenomenon are told by mail that a region got worse. See
+  ../docs/adr/0029-index-worsening-notifications.md.
+
+  Worse means towards the last color stop: a higher index when the stops increase, and a lower
+  one when they decrease, as for a phenomenon where a higher index is better. A region worsened
+  in a computation when its new value is worse than the best value it had within the window by
+  at least `threshold`, and is at or beyond the `floorStop` stop when there is one. The best
+  value is the lowest when the stops increase and the highest when they decrease. It is read
+  only from the computations made within the window with the same partition version and the
+  same weighting function as the new one, so a region with nothing to compare with is not
+  notified, and neither is a region with no index.
+
+  A notified region is not notified again for the same worsening: only once it worsens by
+  `threshold` beyond the value it was notified at, or once a whole window has passed and it
+  has still worsened. Only a worsening is notified, never an improvement.
+  """)
+model NotificationSettings {
+  @doc("How much the index must worsen, in the units of the index. A finite number greater than 0.")
+  @minValueExclusive(0)
+  threshold: float64;
+
+  windowMinutes: NotificationWindowMinutes;
+
+  @doc("""
+    The position of one of the phenomenon's color stops, counted from 0. When present, a region
+    is notified only when its new value is at or beyond that stop: not below it when the stops
+    increase, not above it when they decrease. So a rise that stays green is not notified.
+    Absent: a worsening is notified at any value.
+    """)
+  @minValue(0)
+  @maxValue(6)
+  floorStop?: int32;
+}
+
+@doc("""
   Where a phenomenon is in its life:
   
   - `draft`: being defined. Only admins see it, and it accepts no reports.
@@ -878,6 +922,9 @@ model Phenomenon {
   @doc("Null: none yet, which only a draft may have. A new phenomenon starts with null.")
   indexColorStops: IndexColorStops | null;
 
+  @doc("Null: nobody is told when a region worsens. A new phenomenon starts with null.")
+  notifications: NotificationSettings | null;
+
   status: PhenomenonStatus;
 
   @doc("Grows by one on every change. Send it back as `baseRevision` to change the phenomenon.")
@@ -895,8 +942,8 @@ model PhenomenonList {
 
 @doc("""
   A new definition for an existing phenomenon. It replaces the previous one as a whole,
-  except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
-  indexColorStops keeps its current value.
+  except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing, indexColorStops
+  or notifications keeps its current value.
   """)
 model PhenomenonChange {
   @doc("The revision the change was made against. It must still be the latest.")
@@ -922,6 +969,13 @@ model PhenomenonChange {
     clear them. `null`: the phenomenon is left without stops, which only a draft may be.
     """)
   indexColorStops?: IndexColorStops | null;
+
+  @doc("""
+    Omitted: the current notification settings are kept, so a client that does not know this
+    field cannot clear them. `null`: notifications are turned off, and nobody is told when a
+    region worsens.
+    """)
+  notifications?: NotificationSettings | null;
 }
 
 @doc("A change of a phenomenon's status.")
@@ -1024,6 +1078,12 @@ model PhenomenonIndexHistory {
     decreasing. `details.path` is `/indexColorStops`.
   - `phenomenon_without_index_color_stops`: a published or archived phenomenon left
     without stops. `details.path` is `/indexColorStops`.
+  - `notification_window_too_short`: the notification window is shorter than the refresh
+    interval. `details.path` is `/refreshIntervalMinutes` when the change moves the interval
+    and keeps the window, and `/notifications/windowMinutes` otherwise.
+  - `invalid_notification_floor`: `floorStop` is not the position of one of the phenomenon's
+    color stops, including when it has none. `details.path` is `/indexColorStops` when the
+    change sets new stops and keeps the floor, and `/notifications/floorStop` otherwise.
   """)
 @route("/phenomena")
 namespace Phenomena {
@@ -1058,8 +1118,8 @@ namespace Phenomena {
   @doc("""
     Creates a phenomenon as a draft, at revision 1. A new phenomenon usually starts with
     no characteristics and a `blank` weighting function. It starts with a refresh interval
-    of 60 minutes and an index that is not smoothed, both changed by updating the
-    phenomenon.
+    of 60 minutes, an index that is not smoothed and no notifications, all changed by
+    updating the phenomenon.
     """)
   @summary("Create a phenomenon.")
   @post
@@ -1381,6 +1441,228 @@ namespace IncidentReports {
     | UnauthorizedError
     | ForbiddenError
     | NotFoundError;
+}
+
+// Subscriptions and notifications
+//
+// A signed-in account follows a published phenomenon, in all its regions or in some, and is
+// told by mail when one of them worsens, by the rule of the phenomenon's notification settings.
+// Each mail is recorded, and those records are the account's notification history. See
+// ../docs/adr/0029-index-worsening-notifications.md.
+
+@doc("""
+  Chosen regions of the current partition, at least one. A region listed twice counts once. A
+  region that a later partition version retires stays in the list and produces nothing.
+  """)
+@minItems(1)
+model SubscriptionRegionIds is RegionId[];
+
+@doc("""
+  Which regions of a phenomenon a subscription follows: `"all"`, every region, including those
+  a later partition version adds, or a list of region ids.
+  """)
+union SubscriptionRegions {
+  all: "all",
+  regionIds: SubscriptionRegionIds,
+}
+
+@doc("What an account chooses when it follows a phenomenon.")
+model SubscriptionChange {
+  regions: SubscriptionRegions;
+}
+
+@doc("An account following one phenomenon. Only its owner sees it.")
+model Subscription {
+  phenomenonId: PhenomenonId;
+
+  @doc("The phenomenon's name, so that a subscription can be shown without reading its phenomenon.")
+  phenomenonName: string;
+
+  regions: SubscriptionRegions;
+
+  @doc("When the account started following the phenomenon.")
+  createdAt: utcDateTime;
+
+  @doc("When its regions were last changed. The same as `createdAt` until then.")
+  updatedAt: utcDateTime;
+}
+
+@doc("The caller's subscriptions, by phenomenon name.")
+model SubscriptionList {
+  items: Subscription[];
+}
+
+@doc("The token of the unsubscribe link in a notification mail.")
+model Unsubscription {
+  @doc("""
+    Taken from the link as it is. Each subscription has one token, the same in all its mails,
+    valid for as long as the subscription exists.
+    """)
+  @minLength(1)
+  @maxLength(256)
+  token: string;
+}
+
+@doc("One region listed in a notification.")
+model NotificationRegion {
+  regionId: RegionId;
+
+  @doc("""
+    The best value the region had within the window: the baseline its new value met the rule
+    against. Always that one, also when the region is notified again; the value it was last
+    notified at only decides whether a mail is sent, not which values it shows.
+    """)
+  previousValue: float64;
+
+  @doc("The region's value in the computation that was notified.")
+  newValue: float64;
+}
+
+@doc("""
+  One mail sent to the caller, recorded once the mail server accepted it. A refused mail is not
+  recorded. The text of the mail is not kept.
+  """)
+model Notification {
+  phenomenonId: PhenomenonId;
+
+  @doc("The phenomenon's current name.")
+  phenomenonName: string;
+
+  @doc("""
+    The computation that was notified. It may no longer be in the phenomenon's index history,
+    which keeps only what its map can show.
+    """)
+  snapshotId: IndexSnapshotId;
+
+  @doc("When that computation started.")
+  computedAt: utcDateTime;
+
+  @doc("When the mail was sent.")
+  sentAt: utcDateTime;
+
+  @doc("The regions the mail listed, in its order, the worst first. At most 10.")
+  @minItems(1)
+  @maxItems(10)
+  regions: NotificationRegion[];
+}
+
+@doc("One page of notifications, most recently sent first.")
+model NotificationPage {
+  items: Notification[];
+
+  @doc("Pass as `cursor` to get the next page. Absent on the last page.")
+  nextCursor?: string;
+}
+
+@doc("""
+  Following phenomena and reading what was notified.
+
+  A subscription is refused with 400 and its own `code` when it breaks a rule. `details.path`
+  is a JSON Pointer into the request body to the value at fault, such as `/regions/2`:
+
+  - `region_not_found`: the region is not part of the current partition.
+  """)
+namespace Notifications {
+  @doc("""
+    Follows a phenomenon, or changes which of its regions the caller follows. An account has
+    at most one subscription per phenomenon, so this creates it or replaces its regions, and
+    answers the subscription either way. Changing the regions keeps the link of its mails.
+
+    Only a published phenomenon can be followed: for a phenomenon the caller cannot see the API
+    answers 404 with the code `phenomenon_not_found`, and for a draft or an archived one an
+    admin can see it answers 409 with the code `phenomenon_not_accepting_subscriptions`. An
+    account without an email the identity provider has verified answers 403 with the code
+    `email_not_verified`.
+    """)
+  @summary("Follow a phenomenon.")
+  @route("/accounts/me/subscriptions/{phenomenonId}")
+  @put
+  @extension("x-minimum-role", "user")
+  op putMySubscription(
+    @path phenomenonId: PhenomenonId,
+    @body body: SubscriptionChange,
+  ):
+    | Subscription
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError
+    | ConflictError;
+
+  @doc("""
+    Lists the caller's subscriptions by phenomenon name. A subscription to a phenomenon the
+    caller cannot see, because it was archived, is kept but not listed; it is listed again,
+    and sends mail again, when the phenomenon is published again.
+    """)
+  @summary("List my subscriptions.")
+  @route("/accounts/me/subscriptions")
+  @get
+  @extension("x-minimum-role", "user")
+  op listMySubscriptions(): SubscriptionList | UnauthorizedError | ForbiddenError;
+
+  @doc("""
+    Stops following a phenomenon, whatever its status. The link of its mails stops working.
+    When the caller does not follow it, the API answers 404 with the code
+    `subscription_not_found`.
+    """)
+  @summary("Stop following a phenomenon.")
+  @route("/accounts/me/subscriptions/{phenomenonId}")
+  @delete
+  @extension("x-minimum-role", "user")
+  op deleteMySubscription(@path phenomenonId: PhenomenonId):
+    | {
+        @statusCode _: 204;
+      }
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError;
+
+  @doc("""
+    Deletes the subscription whose token a notification mail carried. Any caller may, signed in
+    or not: the token is the authorization, and a bearer token, if one is sent, is ignored, so
+    a person who opens the link while signed in, even to another account, unsubscribes the
+    same way. The link in the mail opens a page of the web, which calls this operation with the
+    token from that link; the token goes in the body, so that it stays out of the URLs the API
+    logs. Mail scanners open links on their own, so the page asks before calling it.
+
+    When no subscription has the token, because it was already deleted or the link is wrong,
+    the API answers 404 with the code `subscription_not_found`.
+    """)
+  @summary("Unsubscribe through a mail's link.")
+  @route("/subscriptions/unsubscribe")
+  @post
+  @useAuth(NoAuth | BearerAuth)
+  op unsubscribe(@body body: Unsubscription):
+    | {
+        @statusCode _: 204;
+      }
+    | BadRequestError
+    | NotFoundError;
+
+  @doc("""
+    Lists the notifications sent to the caller, most recently sent first. A cursor is only
+    valid with the filters of the request that returned it.
+    """)
+  @summary("List my notifications.")
+  @route("/accounts/me/notifications")
+  @get
+  @extension("x-minimum-role", "user")
+  op listMyNotifications(
+    @doc("How many notifications to return. Defaults to 50.")
+    @query
+    @minValue(1)
+    @maxValue(200)
+    limit?: int32,
+
+    @doc("The `nextCursor` of the previous page.")
+    @query
+    cursor?: string,
+
+    @doc("Only notifications about this phenomenon.")
+    @query
+    phenomenonId?: PhenomenonId,
+  ): NotificationPage | BadRequestError | UnauthorizedError | ForbiddenError;
 }
 
 @route("/accounts")

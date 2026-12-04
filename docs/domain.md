@@ -18,7 +18,8 @@ happen before the first endpoint is written, because the contract depends on it.
 Something the atlas maps, such as gender violence or contaminated water in the
 metropolitan area. Each one has its own map, painted by its phenomenon index. It has an
 id, a name, a description, a status, a category, a set of characteristics, a weighting
-function, a refresh interval, index color stops and, optionally, index smoothing. The id is a positive
+function, a refresh interval, index color stops and, optionally, index smoothing and
+notification settings. The id is a positive
 integer assigned by the API that never changes and is never reused.
 
 Phenomena are generic: what is recorded about each one and how its index is computed are
@@ -135,7 +136,8 @@ partition, recording when it started and the phenomenon revision and partition v
 used. A published phenomenon gets one once per refresh interval, and soon after it is
 published, after any change to it and after the region partition changes. Until its first
 one, a newly published phenomenon has no index. Every computation that changes the index is
-also kept in the index history. See ADR 0016, ADR 0018 and ADR 0023.
+also kept in the index history, and then checked for regions that worsened. See ADR 0016,
+ADR 0018, ADR 0023 and ADR 0029.
 
 ### Index history
 
@@ -144,6 +146,54 @@ last 7 days is kept, and before that the last one of each day in the metropolita
 those made since both the current region partition and the phenomenon's last change are
 shown, so each is painted on the current regions with the current index color stops. See
 ADR 0023.
+
+### Notification settings
+
+When the subscribers of a phenomenon are told that a region got worse: a threshold, a window
+and, optionally, a floor. The threshold is how much the index must worsen, in the units of the
+index, and is greater than 0. The window is how far back to compare, in whole minutes, from 5
+minutes to 7 days, and never shorter than the refresh interval. The floor is the position of
+one of the index color stops, counted from 0: with one, a region is notified only when its new
+value is at or beyond that stop. A new phenomenon starts without them, and a phenomenon without
+them notifies nothing. Like the rest of a published definition, they are public. See ADR 0029.
+
+### Worsening
+
+A region's index moving towards the last index color stop: up when the stops increase, down
+when they decrease. A region worsened in a computation when its new value is worse, by at least
+the threshold, than the best value it had within the window, and is at or beyond the floor when
+there is one. The best value is read only from the snapshots computed with the same partition
+version and the same weighting function as the new one, whatever the phenomenon's revision, so
+a rename does not stop notifications and an index started again from every report is not
+compared with the one before. A region with no index, or with nothing to compare with in the
+window, has not worsened. Only a worsening is notified; an improvement is not. See ADR 0029.
+
+### Index alert
+
+What the API remembers, per phenomenon and region, so that one worsening is not notified twice:
+the value and the time it last notified that region. After that, the region is notified again
+only when it worsens by the threshold beyond that value, or when a whole window has passed and
+it has still worsened. It is kept per region, not per account, and is cleared when the
+partition version or the weighting function changes. See ADR 0029.
+
+### Subscription
+
+An account following one published phenomenon, to be told by mail when it worsens, in all its
+regions or in a chosen list of regions of the current partition. "All regions" includes those
+a later partition version adds; a chosen region that a later version retires stays in the list
+and produces nothing. An account has at most one subscription per phenomenon, and only its
+owner sees it, not admins. It needs an account whose email the identity provider has verified,
+and its mail is written in the account's language. It is deleted by its owner, through the link
+in any of its mails, or with its account. See ADR 0029.
+
+### Notification
+
+One mail sent to an account after a computation: the regions of its subscription that worsened,
+each with its new value and its previous one, the best it had within the window, at most 10,
+the worst first. The API records one once the mail server accepts it, with the phenomenon, the
+computation's snapshot, when it was sent and the regions it listed, but not the text of the
+mail; a refused mail is not recorded. Those records are the account's notification history,
+which only its owner reads. For now notifications are only sent by mail. See ADR 0029.
 
 ### Account
 
