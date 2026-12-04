@@ -45,10 +45,12 @@ it is followed, the next token carries the new email and the account takes it, a
 any profile change from a token (ADR 0014).
 
 Keycloak keeps the new address as pending and does not come back to the app on its own after
-saying the link was sent, or after the link is followed. The web client's base URL is the
-account page, so Keycloak's pages show a link back to it. It is a plain link, not a new
-sign-in: while a change is pending, signing in shows Keycloak's "update email" page again,
-which would greet the person right after they asked for the change.
+saying the link was sent, or after the link is followed. The web client's base URL is a web
+route that refreshes the session's tokens and goes on to the account page, so Keycloak's
+pages show a link back, and a confirmed email shows at once. It refreshes rather than signs
+in again: while a change is pending, signing in shows Keycloak's "update email" page again,
+which would greet the person right after they asked for the change. Without the refresh, the
+app showed the old email until the access token expired.
 
 While a change is pending, each sign-in shows that page first. From it the person resends
 the link, enters another address, or enters their current one to drop the change, and then
