@@ -1477,7 +1477,9 @@ namespace Accounts {
     
     An admin's change of email is trusted: the new address counts as verified, so the person
     signs in with it without following any link. They are told of the change by mail, at
-    the new address and at the previous one.
+    the new address and at the previous one. An admin's own email is not changed here: on
+    their own account, a body whose `email` is not the current one answers 400
+    `email_change_needs_confirmation`, as `updateMyProfile` does.
     """)
   @summary("Edit an account's details.")
   @route("/{accountId}/profile")

@@ -54,7 +54,10 @@ contract. The 409 `email_already_in_use` it can no longer answer stays listed un
 writing the new address to Keycloak at once, and marks it verified, so the person signs in
 with it without a link. An admin changes an email when the person asks, often because they
 lost the old mailbox, so a link to either address would not help. The mail ADR 0027 sends
-on an admin's change, to the new address and the previous one, stays.
+on an admin's change, to the new address and the previous one, stays. An admin's own
+email is not changed this way: on their own account, `updateAccountProfile` follows the
+rule of `updateMyProfile`, so nobody skips the confirmation by editing themselves as an
+admin.
 
 ## Consequences
 
