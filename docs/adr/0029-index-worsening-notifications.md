@@ -1,6 +1,6 @@
 # 0029 - Subscribers are told by mail when a phenomenon's index worsens in a region
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-04
 - Amends: `0012-configurable-phenomena.md`, `0023-index-history.md`
 
@@ -106,9 +106,13 @@ language (ADR 0025).
   subscriptions are kept, and send nothing because nothing is computed; they resume if it is
   published again.
 - Deleting an account deletes its subscriptions and its notification history.
-- It has one unsubscribe token, made with it and valid for as long as it exists: every mail of
-  it carries the same link, changing its regions keeps the token, and deleting the subscription,
-  by its owner, through the link or with the account, makes the token invalid.
+- It has one unsubscribe token, the same in every mail of it. The subscription stores a random
+  value, a nonce, created with it and kept when its regions change. The token is the
+  subscription's id and an HMAC-SHA256, keyed with a server secret from the API's configuration,
+  over that id and the nonce. The API rebuilds it for every mail; nothing stored in the database
+  is enough to forge one. Unsubscribing checks the signature and that the subscription still
+  exists with that nonce, so deleting the subscription, by its owner, through the link or with
+  the account, makes its token useless. Rotating the secret makes every token useless.
 
 **One mail per account and check.** It lists the regions of that account's subscription that
 worsened: each with its previous and new value, the time of the computation and a link to the map.
@@ -116,8 +120,9 @@ The previous value is always the best value within the window, the baseline that
 when a region is notified again: the value it was last notified at only decides whether a mail is
 sent, not which values it shows.
 It lists at most 10, the worst first, and says how many more there are. It carries a link that
-deletes the subscription without signing in, through a random token of that subscription, of which
-the API stores only a hash. Mail goes through the existing SMTP sender (ADR 0027).
+deletes the subscription without signing in: it opens the web page `/unsubscribe?token=<token>`,
+with the subscription's signed token, which asks before calling the API. Mail goes through the
+existing SMTP sender (ADR 0027).
 
 **Each mail is recorded once the SMTP server accepts it, and the record is the account's
 notification history.** A mail that is refused is not recorded, so it is not in the history, and a
@@ -171,5 +176,7 @@ Bad, and accepted deliberately:
 - SMTP accounts limit how many mails a day they send. Past that limit mail is refused and the check
   is retried, then left failed; the account's history records nothing for it.
 - Chosen regions retired by a new partition version go silent without telling the subscriber.
+- Rotating the secret that signs the unsubscribe tokens makes the link of every mail already sent
+  useless; those subscribers have to sign in to unsubscribe.
 - Notification settings add a revision to the phenomenon like any other change, so the history its
   map shows starts again after editing them (ADR 0023), although notifications do not.
