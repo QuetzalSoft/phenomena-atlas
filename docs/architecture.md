@@ -68,7 +68,7 @@ Each component deploys independently from its own repository.
 > component once decided.
 
 Whatever the hosting, an environment needs an SMTP server, set on both Keycloak and the API.
-Deployments use Gmail; see `adr/0019-email-over-smtp.md` for the settings.
+Deployments use Gmail; see `adr/0027-email-over-smtp.md` for the settings.
 
 ## Settled constraints
 
