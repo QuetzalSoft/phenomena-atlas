@@ -81,15 +81,20 @@ export interface paths {
         get?: never;
         /**
          * Edit the caller's own details.
-         * @description Changes the caller's own first name, last name and email. The change is written to the
-         *     identity provider first and then to the account, so it shows at once and is still there
-         *     after signing out and in. Nothing changes when the request fails.
+         * @description Changes the caller's own first and last name. The change is written to the identity
+         *     provider first and then to the account, so it shows at once and is still there after
+         *     signing out and in. Nothing changes when the request fails.
+         *
+         *     The email does not change here. The person changes it through the identity provider,
+         *     which sends a link to the new address; the account shows the new email once that link
+         *     is followed and a token carries it. Until then the previous email stays. A body whose
+         *     `email` is not the account's current one answers 400 `email_change_needs_confirmation`.
          *
          *     A value outside the limits of the request body answers 400 `invalid_request`, as
          *     everywhere else. A value inside them that the identity provider refuses answers 400
-         *     `invalid_account_details`; an email that another account already has answers 409
-         *     `email_already_in_use`; an identity provider that could not be reached, or that failed
-         *     in another way, answers 503 `account_update_unavailable`.
+         *     `invalid_account_details`; an identity provider that could not be reached, or that
+         *     failed in another way, answers 503 `account_update_unavailable`. It no longer answers
+         *     409, since the email does not change; the response stays listed for older clients.
          */
         put: operations["Accounts_updateMyProfile"];
         post?: never;
@@ -114,6 +119,12 @@ export interface paths {
          *     `updateMyProfile` does: 400 `invalid_account_details`, 409 `email_already_in_use` and
          *     503 `account_update_unavailable`, and nothing changes in any of them. The person sees the
          *     new details the next time they sign in.
+         *
+         *     An admin's change of email is trusted: the new address counts as verified, so the person
+         *     signs in with it without following any link. They are told of the change by mail, at
+         *     the new address and at the previous one. An admin's own email is not changed here: on
+         *     their own account, a body whose `email` is not the current one answers 400
+         *     `email_change_needs_confirmation`, as `updateMyProfile` does.
          */
         put: operations["Accounts_updateAccountProfile"];
         post?: never;
@@ -139,6 +150,59 @@ export interface paths {
         put: operations["Accounts_changeAccountRole"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List categories.
+         * @description Lists every category by name. Public, so that a map can offer them to anyone. It says
+         *     nothing about the phenomena in each category, so it reveals no draft.
+         */
+        get: operations["Categories_listCategories"];
+        put?: never;
+        /**
+         * Create a category.
+         * @description Creates a category.
+         */
+        post: operations["Categories_createCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/categories/{categoryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a category.
+         * @description Renames a category or changes its description. Every phenomenon in it shows the new
+         *     name, because phenomena refer to it by id. An unknown category answers 404 with the
+         *     code `category_not_found`.
+         */
+        put: operations["Categories_updateCategory"];
+        post?: never;
+        /**
+         * Delete a category.
+         * @description Deletes a category that no phenomenon uses, whatever the phenomenon's status. One in use
+         *     answers 409 with the code `category_in_use`; an unknown one answers 404 with the code
+         *     `category_not_found`.
+         */
+        delete: operations["Categories_deleteCategory"];
         options?: never;
         head?: never;
         patch?: never;
@@ -225,7 +289,8 @@ export interface paths {
          * Create a phenomenon.
          * @description Creates a phenomenon as a draft, at revision 1. A new phenomenon usually starts with
          *     no characteristics and a `blank` weighting function. It starts with a refresh interval
-         *     of 60 minutes, changed by updating the phenomenon.
+         *     of 60 minutes and an index that is not smoothed, both changed by updating the
+         *     phenomenon.
          */
         post: operations["Phenomena_createPhenomenon"];
         delete?: never;
@@ -301,6 +366,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/phenomena/{phenomenonId}/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A phenomenon's index.
+         * @description Returns the last complete computation of a phenomenon's index, which is what its map
+         *     paints. Visible like the phenomenon itself: for a phenomenon the caller cannot see the
+         *     API answers 404 with the code `phenomenon_not_found`. Before its first computation it
+         *     answers 404 with the code `index_not_computed`.
+         */
+        get: operations["Phenomena_getPhenomenonIndex"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/phenomena/{phenomenonId}/index/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A phenomenon's index history.
+         * @description Lists the saved computations of a phenomenon's index that its map can go back to. Visible
+         *     like the phenomenon itself: for a phenomenon the caller cannot see the API answers 404 with
+         *     the code `phenomenon_not_found`. A phenomenon with none answers an empty list.
+         */
+        get: operations["Phenomena_getPhenomenonIndexHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/phenomena/{phenomenonId}/index/history/{snapshotId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A phenomenon's index at a past computation.
+         * @description Returns one saved computation of a phenomenon's index, as the index was right after it.
+         *     Visible like the phenomenon itself: for a phenomenon the caller cannot see the API answers
+         *     404 with the code `phenomenon_not_found`. A snapshot that does not exist, belongs to another
+         *     phenomenon or is no longer in its history answers 404 with the code
+         *     `index_snapshot_not_found`.
+         */
+        get: operations["Phenomena_getPhenomenonIndexSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/phenomena/{phenomenonId}/status": {
         parameters: {
             query?: never;
@@ -316,6 +450,9 @@ export interface paths {
          *     back to draft. Errors:
          *
          *     - 400 `incomplete_weighting_function`: publishing a function with a blank.
+         *     - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+         *     - 400 `phenomenon_without_index_color_stops`: publishing a phenomenon that has no
+         *       index color stops.
          *     - 409 `invalid_status_transition`: any other change of status.
          *     - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
          */
@@ -419,8 +556,9 @@ export interface components {
         /**
          * @description A person known to the API, created the first time they call it with a valid token.
          *     The profile fields are copied from that token and refreshed when they change. The first
-         *     name, last name and email can also be edited, with `updateMyProfile` and
-         *     `updateAccountProfile`.
+         *     and last name can also be edited, with `updateMyProfile` and `updateAccountProfile`. The
+         *     email is changed by an admin with `updateAccountProfile`, or by its owner through the
+         *     identity provider, which confirms the new address first.
          */
         Account: {
             /**
@@ -496,45 +634,47 @@ export interface components {
              */
             retired: boolean;
         };
-        /** @description One of a closed list of options. In the weighting function it counts as the chosen option's weight. */
-        CategoryCharacteristic: {
+        /** @description A group of phenomena that a map can show together, one layer per phenomenon. */
+        Category: {
+            id: components["schemas"]["CategoryId"];
             /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
+             * @description Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
+             *     the same name. Saved with leading and trailing spaces removed and every run of spaces
+             *     inside it reduced to one.
              */
-            type: "category";
-            key: components["schemas"]["CharacteristicKey"];
-            /** @description What a person filing a report sees. */
-            label: string;
-            /** @description Help shown next to the field when filing a report. */
-            description?: string;
-            /** @description Whether a new report must carry a value for it. */
-            required: boolean;
-            /**
-             * @description A retired characteristic is kept on the reports that already carry it, but new
-             *     reports do not carry it and the weighting function cannot use it.
-             */
-            retired: boolean;
-            /** @description The options, in the order they are offered. At least one must not be retired. */
-            options: components["schemas"]["CategoryOption"][];
+            name: string;
+            /** @description What the phenomena of the category have in common. May be empty. */
+            description: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
-        /** @description One option of a category characteristic. */
-        CategoryOption: {
-            key: components["schemas"]["CharacteristicKey"];
-            label: string;
+        /** @description What an admin defines about a category. */
+        CategoryDefinition: {
             /**
-             * Format: double
-             * @description What the option counts as in the weighting function.
+             * @description Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
+             *     the same name. Saved with leading and trailing spaces removed and every run of spaces
+             *     inside it reduced to one.
              */
-            weight: number;
-            /** @description A retired option is kept on existing reports but not offered for new ones. */
-            retired: boolean;
+            name: string;
+            /** @description What the phenomena of the category have in common. May be empty. */
+            description: string;
+        };
+        /**
+         * Format: int32
+         * @description A category's id. Assigned by the API, never changed and never reused.
+         */
+        CategoryId: number;
+        /** @description Every category, by name. */
+        CategoryList: {
+            items: components["schemas"]["Category"][];
         };
         /**
          * @description One field that every incident report of a phenomenon carries. Its key and its type
          *     never change once saved.
          */
-        Characteristic: components["schemas"]["NumberCharacteristic"] | components["schemas"]["BooleanCharacteristic"] | components["schemas"]["CategoryCharacteristic"] | components["schemas"]["TextCharacteristic"] | components["schemas"]["DateCharacteristic"];
+        Characteristic: components["schemas"]["NumberCharacteristic"] | components["schemas"]["BooleanCharacteristic"] | components["schemas"]["ChoiceCharacteristic"] | components["schemas"]["TextCharacteristic"] | components["schemas"]["DateCharacteristic"];
         /** @description What every characteristic has, whatever its type. */
         CharacteristicFields: {
             key: components["schemas"]["CharacteristicKey"];
@@ -551,7 +691,7 @@ export interface components {
             retired: boolean;
         };
         /**
-         * @description How a characteristic or a category option is referred to by reports and by the
+         * @description How a characteristic or a choice option is referred to by reports and by the
          *     weighting function. Lowercase letters, digits and underscores, starting with a letter.
          *     It never changes once saved.
          * @example victims
@@ -559,10 +699,44 @@ export interface components {
         CharacteristicKey: string;
         /**
          * @description The value a report gives one characteristic, by the characteristic's type: a number for
-         *     `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
+         *     `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
          *     the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
          */
         CharacteristicValue: number | boolean | string;
+        /** @description One of a closed list of options. In the weighting function it counts as the chosen option's weight. */
+        ChoiceCharacteristic: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "choice";
+            key: components["schemas"]["CharacteristicKey"];
+            /** @description What a person filing a report sees. */
+            label: string;
+            /** @description Help shown next to the field when filing a report. */
+            description?: string;
+            /** @description Whether a new report must carry a value for it. */
+            required: boolean;
+            /**
+             * @description A retired characteristic is kept on the reports that already carry it, but new
+             *     reports do not carry it and the weighting function cannot use it.
+             */
+            retired: boolean;
+            /** @description The options, in the order they are offered. At least one must not be retired. */
+            options: components["schemas"]["ChoiceOption"][];
+        };
+        /** @description One option of a choice characteristic. */
+        ChoiceOption: {
+            key: components["schemas"]["CharacteristicKey"];
+            label: string;
+            /**
+             * Format: double
+             * @description What the option counts as in the weighting function.
+             */
+            weight: number;
+            /** @description A retired option is kept on existing reports but not offered for new ones. */
+            retired: boolean;
+        };
         /** @description A calendar date. Recorded with the report, but not usable in the weighting function. */
         DateCharacteristic: {
             /**
@@ -699,6 +873,64 @@ export interface components {
             /** @description Pass as `cursor` to get the next page. Absent on the last page. */
             nextCursor?: string;
         };
+        /**
+         * @description Where a phenomenon's map turns from green to red, as index values. The first stop is
+         *     painted the greenest and the last the reddest, and the stops between them take evenly
+         *     spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+         *     interpolated; an index beyond the first or the last stop takes its colour. Stops are
+         *     finite and strictly increasing, or strictly decreasing when a higher index is better.
+         *     From 2 to 7 stops.
+         */
+        IndexColorStops: number[];
+        /**
+         * @description Where a phenomenon's map turns from green to red, as index values. The first stop is
+         *     painted the greenest and the last the reddest, and the stops between them take evenly
+         *     spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+         *     interpolated; an index beyond the first or the last stop takes its colour. Stops are
+         *     finite and strictly increasing, or strictly decreasing when a higher index is better.
+         *     From 2 to 7 stops.
+         */
+        IndexColorStopsItem: number[];
+        /**
+         * Format: int32
+         * @description The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
+         *     of its weight. From 1 minute to 365 days.
+         */
+        IndexHalfLifeMinutes: number;
+        /**
+         * @description How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
+         *     weighting function over only the reports filed since the previous one, and gives each
+         *     region `(1 - k) * new + k * previous`, where `k = 0.5 ^ (t / halfLifeMinutes)` and `t` is
+         *     the time since the previous computation. So the pace depends on time alone, not on the
+         *     refresh interval. Where the new value is undefined, such as a mean over no new reports, it
+         *     is taken as `restValue`, so the region drifts towards it while nothing is reported; where
+         *     the previous value is undefined, the region takes the new one, and a region with neither
+         *     stays without index. The index is computed from every report, with nothing kept, the first
+         *     time, after the partition changes, and after a change to the weighting function or to what
+         *     it reads of the characteristics.
+         */
+        IndexSmoothing: {
+            halfLifeMinutes: components["schemas"]["IndexHalfLifeMinutes"];
+            /**
+             * Format: double
+             * @description The value a region drifts towards while no report is filed in it, such as 0.
+             */
+            restValue: number;
+        };
+        /**
+         * Format: int32
+         * @description An index snapshot's id, assigned by the API. Never changes and is never reused.
+         */
+        IndexSnapshotId: number;
+        /** @description One saved computation of a phenomenon's index, by when it was made. */
+        IndexSnapshotSummary: {
+            snapshotId: components["schemas"]["IndexSnapshotId"];
+            /**
+             * Format: date-time
+             * @description When the computation started.
+             */
+            computedAt: string;
+        };
         /** @description One municipality of the metropolitan area, with its INEGI boundary. */
         Municipality: {
             /** @enum {string} */
@@ -725,6 +957,24 @@ export interface components {
         MunicipalityProperties: {
             /** @description The municipality's name as INEGI writes it. */
             name: string;
+        };
+        /**
+         * @description The details of their own account that a person can edit here: the first and last name.
+         *     Their email is changed through the identity provider, which sends a link to the new
+         *     address and changes it only when that link is followed.
+         */
+        MyProfile: {
+            /** @description The person's first name, as the identity provider keeps it. */
+            firstName: string;
+            /** @description The person's last name, as the identity provider keeps it. */
+            lastName: string;
+            /**
+             * Format: email
+             * @description Deprecated, to be removed: leave it out. Accepted when it is the account's current
+             *     email, ignoring case, so clients that send it back unchanged keep working. Any other
+             *     address answers 400 `email_change_needs_confirmation` and changes nothing.
+             */
+            email?: string;
         };
         /** @description A number. In the weighting function it counts as its value. */
         NumberCharacteristic: {
@@ -809,8 +1059,17 @@ export interface components {
             /** @description The fields every incident report carries, in the order they are shown. Keys are unique. */
             characteristics: components["schemas"]["Characteristic"][];
             weightingFunction: components["schemas"]["WeightingExpression"];
+            /**
+             * @description The category the phenomenon belongs to. A draft may have none; a published or archived
+             *     phenomenon always has one.
+             */
+            categoryId?: components["schemas"]["CategoryId"];
             /** @description A new phenomenon starts with 60. */
             refreshIntervalMinutes: components["schemas"]["RefreshIntervalMinutes"];
+            /** @description Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null. */
+            indexSmoothing: components["schemas"]["IndexSmoothing"] | null;
+            /** @description Null: none yet, which only a draft may have. A new phenomenon starts with null. */
+            indexColorStops: components["schemas"]["IndexColorStopsItem"] | null;
             status: components["schemas"]["PhenomenonStatus"];
             /**
              * Format: int32
@@ -824,7 +1083,8 @@ export interface components {
         };
         /**
          * @description A new definition for an existing phenomenon. It replaces the previous one as a whole,
-         *     except that an omitted refreshIntervalMinutes keeps its current value.
+         *     except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
+         *     indexColorStops keeps its current value.
          */
         PhenomenonChange: {
             /**
@@ -838,11 +1098,37 @@ export interface components {
             /** @description The fields every incident report carries, in the order they are shown. Keys are unique. */
             characteristics: components["schemas"]["Characteristic"][];
             weightingFunction: components["schemas"]["WeightingExpression"];
+            /**
+             * @description Omitted: the current category is kept, so a client that does not know this field cannot
+             *     clear it. `null`: the phenomenon is left without a category, which only a draft may be.
+             */
+            categoryId?: components["schemas"]["CategoryId"] | null;
             /** @description Omitted: the current interval is kept, so a client that does not know this field cannot reset it. */
             refreshIntervalMinutes?: components["schemas"]["RefreshIntervalMinutes"];
+            /** @description Omitted: the current smoothing is kept, so a client that does not know this field cannot reset it. Null stops smoothing. */
+            indexSmoothing?: components["schemas"]["IndexSmoothing"] | null;
+            /**
+             * @description Omitted: the current stops are kept, so a client that does not know this field cannot
+             *     clear them. `null`: the phenomenon is left without stops, which only a draft may be.
+             */
+            indexColorStops?: components["schemas"]["IndexColorStops"] | null;
         };
         /** @description What an admin defines about a phenomenon. */
         PhenomenonDefinition: {
+            name: string;
+            /** @description What the phenomenon is and what its map shows. */
+            description: string;
+            /** @description The fields every incident report carries, in the order they are shown. Keys are unique. */
+            characteristics: components["schemas"]["Characteristic"][];
+            weightingFunction: components["schemas"]["WeightingExpression"];
+            /**
+             * @description The category the phenomenon belongs to. A draft may have none; a published or archived
+             *     phenomenon always has one.
+             */
+            categoryId?: components["schemas"]["CategoryId"];
+        };
+        /** @description What an admin defines about a phenomenon, but its category. */
+        PhenomenonDefinitionFields: {
             name: string;
             /** @description What the phenomenon is and what its map shows. */
             description: string;
@@ -855,6 +1141,46 @@ export interface components {
          * @description A phenomenon's id. Assigned by the API, never changed and never reused.
          */
         PhenomenonId: number;
+        /**
+         * @description The last complete computation of a phenomenon's index, one value per region of the
+         *     partition version it used.
+         */
+        PhenomenonIndex: {
+            phenomenonId: components["schemas"]["PhenomenonId"];
+            /**
+             * Format: date-time
+             * @description When the computation started.
+             */
+            computedAt: string;
+            /**
+             * Format: int32
+             * @description The revision of the phenomenon it used.
+             */
+            phenomenonRevision: number;
+            /**
+             * Format: int32
+             * @description The version of the region partition it used. Right after the partition changes it may
+             *     be older than the current one until the next computation, so a client matches regions
+             *     by id and treats a current region with no entry as having no index.
+             */
+            partitionVersion: number;
+            regions: components["schemas"]["RegionIndex"][];
+        };
+        /**
+         * @description The saved computations of a phenomenon's index that its map can go back to. Only those made
+         *     since both the current region partition and the phenomenon's last change count, so every one
+         *     of them is painted on the current regions with the current color stops. Each computation of
+         *     the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+         */
+        PhenomenonIndexHistory: {
+            /**
+             * Format: date-time
+             * @description Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.
+             */
+            since: string;
+            /** @description Oldest first. The latest computation is also the phenomenon's index. */
+            items: components["schemas"]["IndexSnapshotSummary"][];
+        };
         /** @description The phenomena the caller can see, by name. */
         PhenomenonList: {
             items: components["schemas"]["Phenomenon"][];
@@ -915,6 +1241,15 @@ export interface components {
          * @description A region's id. Assigned by the API, never changed and never reused.
          */
         RegionId: number;
+        /** @description One region's value in a phenomenon index. */
+        RegionIndex: {
+            regionId: components["schemas"]["RegionId"];
+            /**
+             * @description Null: the weighting function is undefined in this region, such as a division by zero
+             *     or a mean over no values. Not the same as 0.
+             */
+            value: number | null;
+        };
         /**
          * @description The regions of one partition version. Together they cover the metropolitan area
          *     exactly, with no overlap.
@@ -979,7 +1314,7 @@ export interface components {
         };
         /**
          * @description A value computed from the reports located in the region. The characteristic must be a
-         *     number, yes/no or category characteristic that is not retired.
+         *     number, yes/no or choice characteristic that is not retired.
          */
         WeightingAggregate: {
             /**
@@ -1207,7 +1542,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AccountProfile"];
+                "application/json": components["schemas"]["MyProfile"];
             };
         };
         responses: {
@@ -1408,6 +1743,234 @@ export interface operations {
             };
             /** @description The resource does not exist. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Categories_listCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryList"];
+                };
+            };
+        };
+    };
+    Categories_createCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryDefinition"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded and a new resource has been created as a result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The access token is missing, invalid or expired. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The request conflicts with the current state of the resource: it changed since the
+             *     version the request was based on, or the value asked for is already taken.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Categories_updateCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                categoryId: components["schemas"]["CategoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryDefinition"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The access token is missing, invalid or expired. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The request conflicts with the current state of the resource: it changed since the
+             *     version the request was based on, or the value asked for is already taken.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Categories_deleteCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                categoryId: components["schemas"]["CategoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description There is no content to send for this request, but the headers may be useful. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The access token is missing, invalid or expired. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The request conflicts with the current state of the resource: it changed since the
+             *     version the request was based on, or the value asked for is already taken.
+             */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1927,6 +2490,127 @@ export interface operations {
              *     version the request was based on, or the value asked for is already taken.
              */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Phenomena_getPhenomenonIndex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhenomenonIndex"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Phenomena_getPhenomenonIndexHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhenomenonIndexHistory"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Phenomena_getPhenomenonIndexSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+                snapshotId: components["schemas"]["IndexSnapshotId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhenomenonIndex"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

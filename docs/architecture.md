@@ -67,6 +67,9 @@ Each component deploys independently from its own repository.
 > TODO(team): record the hosting target, environments and deploy trigger for each
 > component once decided.
 
+Whatever the hosting, an environment needs an SMTP server, set on both Keycloak and the API.
+Deployments use Gmail; see `adr/0027-email-over-smtp.md` for the settings.
+
 ## Settled constraints
 
 **The API is public or partner-facing.** Not today, but it is an accepted direction, and

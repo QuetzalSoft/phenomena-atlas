@@ -1,6 +1,6 @@
 # 0015 - Each phenomenon has a refresh interval
 
-- Status: accepted
+- Status: accepted, amended by `0020-phenomenon-categories.md` and `0021-smoothed-phenomenon-index.md`
 - Date: 2026-11-22
 - Amends: `0012-configurable-phenomena.md`
 

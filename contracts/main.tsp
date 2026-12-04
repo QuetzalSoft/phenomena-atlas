@@ -25,9 +25,9 @@ using OpenAPI;
   to the database directly.
   
   Before 1.0.0 the contract covers accounts and roles, the municipalities and region
-  partition of the metropolitan area, the definition of phenomena: their
-  characteristics and their weighting function, and the incident reports filed about
-  them.
+  partition of the metropolitan area, the categories phenomena are grouped in, the
+  definition of phenomena: their characteristics and their weighting function, and the
+  incident reports filed about them.
   """)
 // TODO(team): replace with the real environments once hosting is decided.
 @server("http://localhost:8000", "Local development")
@@ -84,8 +84,9 @@ enum Role {
 @doc("""
   A person known to the API, created the first time they call it with a valid token.
   The profile fields are copied from that token and refreshed when they change. The first
-  name, last name and email can also be edited, with `updateMyProfile` and
-  `updateAccountProfile`.
+  and last name can also be edited, with `updateMyProfile` and `updateAccountProfile`. The
+  email is changed by an admin with `updateAccountProfile`, or by its owner through the
+  identity provider, which confirms the new address first.
   """)
 model Account {
   @doc("The API's own identifier for the account.")
@@ -141,6 +142,32 @@ model AccountProfile {
   @format("email")
   @maxLength(254)
   email: string;
+}
+
+@doc("""
+  The details of their own account that a person can edit here: the first and last name.
+  Their email is changed through the identity provider, which sends a link to the new
+  address and changes it only when that link is followed.
+  """)
+model MyProfile {
+  @doc("The person's first name, as the identity provider keeps it.")
+  @minLength(1)
+  @maxLength(100)
+  firstName: string;
+
+  @doc("The person's last name, as the identity provider keeps it.")
+  @minLength(1)
+  @maxLength(100)
+  lastName: string;
+
+  @doc("""
+    Deprecated, to be removed: leave it out. Accepted when it is the account's current
+    email, ignoring case, so clients that send it back unchanged keep working. Any other
+    address answers 400 `email_change_needs_confirmation` and changes nothing.
+    """)
+  @format("email")
+  @maxLength(254)
+  email?: string;
 }
 
 @doc("The request does not match the contract. `details` lists what was wrong.")
@@ -412,6 +439,120 @@ namespace Regions {
     | ConflictError;
 }
 
+// Categories
+//
+// Every phenomenon belongs to one category, such as violence or water. A category is
+// what a map will offer to show its phenomena as layers of the same view. Categories are a
+// closed list that admins keep, and a phenomenon refers to its category by id, so a typo
+// cannot create a second category and a rename shows everywhere at once. See
+// ../docs/adr/0020-phenomenon-categories.md.
+
+@doc("A category's id. Assigned by the API, never changed and never reused.")
+@minValue(1)
+scalar CategoryId extends int32;
+
+@doc("What an admin defines about a category.")
+model CategoryDefinition {
+  @doc("""
+    Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
+    the same name. Saved with leading and trailing spaces removed and every run of spaces
+    inside it reduced to one.
+    """)
+  @minLength(1)
+  @maxLength(100)
+  @pattern("\\S")
+  name: string;
+
+  @doc("What the phenomena of the category have in common. May be empty.")
+  @maxLength(500)
+  description: string;
+}
+
+@doc("A group of phenomena that a map can show together, one layer per phenomenon.")
+model Category {
+  id: CategoryId;
+  ...CategoryDefinition;
+  createdAt: utcDateTime;
+  updatedAt: utcDateTime;
+}
+
+@doc("Every category, by name.")
+model CategoryList {
+  items: Category[];
+}
+
+@doc("""
+  The categories phenomena are grouped in.
+  
+  A category whose name another one already has, ignoring case, accents and repeated
+  spaces, is refused with 409 and the code `category_name_taken`. `details.categoryId` is
+  the id of the category that has it, so that a client can offer that one instead.
+  """)
+@route("/categories")
+namespace Categories {
+  @doc("""
+    Lists every category by name. Public, so that a map can offer them to anyone. It says
+    nothing about the phenomena in each category, so it reveals no draft.
+    """)
+  @summary("List categories.")
+  @get
+  @useAuth(NoAuth | BearerAuth)
+  op listCategories(): CategoryList;
+
+  @doc("Creates a category.")
+  @summary("Create a category.")
+  @post
+  @extension("x-minimum-role", "admin")
+  op createCategory(@body body: CategoryDefinition):
+    | {
+        @statusCode _: 201;
+        @body category: Category;
+      }
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | ConflictError;
+
+  @doc("""
+    Renames a category or changes its description. Every phenomenon in it shows the new
+    name, because phenomena refer to it by id. An unknown category answers 404 with the
+    code `category_not_found`.
+    """)
+  @summary("Change a category.")
+  @route("/{categoryId}")
+  @put
+  @extension("x-minimum-role", "admin")
+  op updateCategory(
+    @path categoryId: CategoryId,
+    @body body: CategoryDefinition,
+  ):
+    | Category
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError
+    | ConflictError;
+
+  @doc("""
+    Deletes a category that no phenomenon uses, whatever the phenomenon's status. One in use
+    answers 409 with the code `category_in_use`; an unknown one answers 404 with the code
+    `category_not_found`.
+    """)
+  @summary("Delete a category.")
+  @route("/{categoryId}")
+  @delete
+  @extension("x-minimum-role", "admin")
+  op deleteCategory(@path categoryId: CategoryId):
+    | {
+        @statusCode _: 204;
+      }
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError
+    | ConflictError;
+}
+
 // Phenomena
 //
 // A phenomenon is what one map of the atlas shows, such as gender violence or
@@ -435,6 +576,45 @@ scalar PhenomenonId extends int32;
 scalar RefreshIntervalMinutes extends int32;
 
 @doc("""
+  The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
+  of its weight. From 1 minute to 365 days.
+  """)
+@minValue(1)
+@maxValue(525600)
+scalar IndexHalfLifeMinutes extends int32;
+
+@doc("""
+  How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
+  weighting function over only the reports filed since the previous one, and gives each
+  region `(1 - k) * new + k * previous`, where `k = 0.5 ^ (t / halfLifeMinutes)` and `t` is
+  the time since the previous computation. So the pace depends on time alone, not on the
+  refresh interval. Where the new value is undefined, such as a mean over no new reports, it
+  is taken as `restValue`, so the region drifts towards it while nothing is reported; where
+  the previous value is undefined, the region takes the new one, and a region with neither
+  stays without index. The index is computed from every report, with nothing kept, the first
+  time, after the partition changes, and after a change to the weighting function or to what
+  it reads of the characteristics.
+  """)
+model IndexSmoothing {
+  halfLifeMinutes: IndexHalfLifeMinutes;
+
+  @doc("The value a region drifts towards while no report is filed in it, such as 0.")
+  restValue: float64;
+}
+
+@doc("""
+  Where a phenomenon's map turns from green to red, as index values. The first stop is
+  painted the greenest and the last the reddest, and the stops between them take evenly
+  spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+  interpolated; an index beyond the first or the last stop takes its colour. Stops are
+  finite and strictly increasing, or strictly decreasing when a higher index is better.
+  From 2 to 7 stops.
+  """)
+@minItems(2)
+@maxItems(7)
+model IndexColorStops is float64[];
+
+@doc("""
   Where a phenomenon is in its life:
   
   - `draft`: being defined. Only admins see it, and it accepts no reports.
@@ -448,7 +628,7 @@ enum PhenomenonStatus {
 }
 
 @doc("""
-  How a characteristic or a category option is referred to by reports and by the
+  How a characteristic or a choice option is referred to by reports and by the
   weighting function. Lowercase letters, digits and underscores, starting with a letter.
   It never changes once saved.
   """)
@@ -505,17 +685,17 @@ model BooleanCharacteristic {
 }
 
 @doc("One of a closed list of options. In the weighting function it counts as the chosen option's weight.")
-model CategoryCharacteristic {
-  type: "category";
+model ChoiceCharacteristic {
+  type: "choice";
   ...CharacteristicFields;
 
   @doc("The options, in the order they are offered. At least one must not be retired.")
   @minItems(1)
-  options: CategoryOption[];
+  options: ChoiceOption[];
 }
 
-@doc("One option of a category characteristic.")
-model CategoryOption {
+@doc("One option of a choice characteristic.")
+model ChoiceOption {
   key: CharacteristicKey;
 
   @minLength(1)
@@ -554,7 +734,7 @@ model DateCharacteristic {
 union Characteristic {
   number: NumberCharacteristic,
   boolean: BooleanCharacteristic,
-  category: CategoryCharacteristic,
+  choice: ChoiceCharacteristic,
   text: TextCharacteristic,
   date: DateCharacteristic,
 }
@@ -587,7 +767,7 @@ enum AggregateFunction {
 
 @doc("""
   A value computed from the reports located in the region. The characteristic must be a
-  number, yes/no or category characteristic that is not retired.
+  number, yes/no or choice characteristic that is not retired.
   """)
 model WeightingAggregate {
   kind: "aggregate";
@@ -635,8 +815,8 @@ union WeightingExpression {
   blank: WeightingBlank,
 }
 
-@doc("What an admin defines about a phenomenon.")
-model PhenomenonDefinition {
+@doc("What an admin defines about a phenomenon, but its category.")
+model PhenomenonDefinitionFields {
   @minLength(1)
   @maxLength(200)
   name: string;
@@ -652,6 +832,17 @@ model PhenomenonDefinition {
   weightingFunction: WeightingExpression;
 }
 
+@doc("What an admin defines about a phenomenon.")
+model PhenomenonDefinition {
+  ...PhenomenonDefinitionFields;
+
+  @doc("""
+    The category the phenomenon belongs to. A draft may have none; a published or archived
+    phenomenon always has one.
+    """)
+  categoryId?: CategoryId;
+}
+
 @doc("Something the atlas maps, with the fields its reports carry and how its index is computed.")
 model Phenomenon {
   id: PhenomenonId;
@@ -659,6 +850,12 @@ model Phenomenon {
 
   @doc("A new phenomenon starts with 60.")
   refreshIntervalMinutes: RefreshIntervalMinutes;
+
+  @doc("Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null.")
+  indexSmoothing: IndexSmoothing | null;
+
+  @doc("Null: none yet, which only a draft may have. A new phenomenon starts with null.")
+  indexColorStops: IndexColorStops | null;
 
   status: PhenomenonStatus;
 
@@ -677,17 +874,33 @@ model PhenomenonList {
 
 @doc("""
   A new definition for an existing phenomenon. It replaces the previous one as a whole,
-  except that an omitted refreshIntervalMinutes keeps its current value.
+  except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing or
+  indexColorStops keeps its current value.
   """)
 model PhenomenonChange {
   @doc("The revision the change was made against. It must still be the latest.")
   @minValue(1)
   baseRevision: int32;
 
-  ...PhenomenonDefinition;
+  ...PhenomenonDefinitionFields;
+
+  @doc("""
+    Omitted: the current category is kept, so a client that does not know this field cannot
+    clear it. `null`: the phenomenon is left without a category, which only a draft may be.
+    """)
+  categoryId?: CategoryId | null;
 
   @doc("Omitted: the current interval is kept, so a client that does not know this field cannot reset it.")
   refreshIntervalMinutes?: RefreshIntervalMinutes;
+
+  @doc("Omitted: the current smoothing is kept, so a client that does not know this field cannot reset it. Null stops smoothing.")
+  indexSmoothing?: IndexSmoothing | null;
+
+  @doc("""
+    Omitted: the current stops are kept, so a client that does not know this field cannot
+    clear them. `null`: the phenomenon is left without stops, which only a draft may be.
+    """)
+  indexColorStops?: IndexColorStops | null;
 }
 
 @doc("A change of a phenomenon's status.")
@@ -699,6 +912,68 @@ model PhenomenonStatusChange {
   status: PhenomenonStatus;
 }
 
+@doc("One region's value in a phenomenon index.")
+model RegionIndex {
+  regionId: RegionId;
+
+  @doc("""
+    Null: the weighting function is undefined in this region, such as a division by zero
+    or a mean over no values. Not the same as 0.
+    """)
+  value: float64 | null;
+}
+
+@doc("""
+  The last complete computation of a phenomenon's index, one value per region of the
+  partition version it used.
+  """)
+model PhenomenonIndex {
+  phenomenonId: PhenomenonId;
+
+  @doc("When the computation started.")
+  computedAt: utcDateTime;
+
+  @doc("The revision of the phenomenon it used.")
+  @minValue(1)
+  phenomenonRevision: int32;
+
+  @doc("""
+    The version of the region partition it used. Right after the partition changes it may
+    be older than the current one until the next computation, so a client matches regions
+    by id and treats a current region with no entry as having no index.
+    """)
+  @minValue(1)
+  partitionVersion: int32;
+
+  regions: RegionIndex[];
+}
+
+@doc("An index snapshot's id, assigned by the API. Never changes and is never reused.")
+@minValue(1)
+scalar IndexSnapshotId extends int32;
+
+@doc("One saved computation of a phenomenon's index, by when it was made.")
+model IndexSnapshotSummary {
+  snapshotId: IndexSnapshotId;
+
+  @doc("When the computation started.")
+  computedAt: utcDateTime;
+}
+
+@doc("""
+  The saved computations of a phenomenon's index that its map can go back to. Only those made
+  since both the current region partition and the phenomenon's last change count, so every one
+  of them is painted on the current regions with the current color stops. Each computation of
+  the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+  """)
+model PhenomenonIndexHistory {
+  @doc("Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.")
+  since: utcDateTime;
+
+  @doc("Oldest first. The latest computation is also the phenomenon's index.")
+  items: IndexSnapshotSummary[];
+}
+
 @doc("""
   Phenomena and their definitions.
   
@@ -707,11 +982,11 @@ model PhenomenonStatusChange {
   `/characteristics/2/options/0` or `/weightingFunction/left/right`:
   
   - `duplicate_characteristic_key`: two characteristics share a key.
-  - `duplicate_category_option_key`: two options of one category share a key.
-  - `category_without_options`: every option of a category is retired.
+  - `duplicate_choice_option_key`: two options of one choice characteristic share a key.
+  - `choice_without_options`: every option of a choice characteristic is retired.
   - `invalid_number_range`: `minimum` is greater than `maximum`.
   - `characteristic_removed`: a saved characteristic is missing. Retire it instead.
-  - `category_option_removed`: a saved option is missing. Retire it instead.
+  - `choice_option_removed`: a saved option is missing. Retire it instead.
   - `characteristic_type_changed`: a saved characteristic has a different type.
   - `unknown_characteristic`: the function refers to a key no characteristic has.
   - `characteristic_retired`: the function uses a retired characteristic.
@@ -720,6 +995,14 @@ model PhenomenonStatusChange {
   - `weighting_function_too_large`: more than 100 nodes or more than 20 levels.
   - `incomplete_weighting_function`: a blank in the function of a phenomenon that is, or
     is being, published.
+  - `unknown_category`: `categoryId` is not the id of a category. `details.path` is
+    `/categoryId`.
+  - `phenomenon_without_category`: a published or archived phenomenon left without a
+    category. `details.path` is `/categoryId`.
+  - `invalid_index_color_stops`: the stops are neither strictly increasing nor strictly
+    decreasing. `details.path` is `/indexColorStops`.
+  - `phenomenon_without_index_color_stops`: a published or archived phenomenon left
+    without stops. `details.path` is `/indexColorStops`.
   """)
 @route("/phenomena")
 namespace Phenomena {
@@ -754,7 +1037,8 @@ namespace Phenomena {
   @doc("""
     Creates a phenomenon as a draft, at revision 1. A new phenomenon usually starts with
     no characteristics and a `blank` weighting function. It starts with a refresh interval
-    of 60 minutes, changed by updating the phenomenon.
+    of 60 minutes and an index that is not smoothed, both changed by updating the
+    phenomenon.
     """)
   @summary("Create a phenomenon.")
   @post
@@ -795,6 +1079,9 @@ namespace Phenomena {
     back to draft. Errors:
     
     - 400 `incomplete_weighting_function`: publishing a function with a blank.
+    - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+    - 400 `phenomenon_without_index_color_stops`: publishing a phenomenon that has no
+      index color stops.
     - 409 `invalid_status_transition`: any other change of status.
     - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
     """)
@@ -830,6 +1117,51 @@ namespace Phenomena {
     | ForbiddenError
     | NotFoundError
     | ConflictError;
+
+  @doc("""
+    Returns the last complete computation of a phenomenon's index, which is what its map
+    paints. Visible like the phenomenon itself: for a phenomenon the caller cannot see the
+    API answers 404 with the code `phenomenon_not_found`. Before its first computation it
+    answers 404 with the code `index_not_computed`.
+    """)
+  @summary("A phenomenon's index.")
+  @route("/{phenomenonId}/index")
+  @get
+  @useAuth(NoAuth | BearerAuth)
+  op getPhenomenonIndex(@path phenomenonId: PhenomenonId):
+    | PhenomenonIndex
+    | BadRequestError
+    | NotFoundError;
+
+  @doc("""
+    Lists the saved computations of a phenomenon's index that its map can go back to. Visible
+    like the phenomenon itself: for a phenomenon the caller cannot see the API answers 404 with
+    the code `phenomenon_not_found`. A phenomenon with none answers an empty list.
+    """)
+  @summary("A phenomenon's index history.")
+  @route("/{phenomenonId}/index/history")
+  @get
+  @useAuth(NoAuth | BearerAuth)
+  op getPhenomenonIndexHistory(@path phenomenonId: PhenomenonId):
+    | PhenomenonIndexHistory
+    | BadRequestError
+    | NotFoundError;
+
+  @doc("""
+    Returns one saved computation of a phenomenon's index, as the index was right after it.
+    Visible like the phenomenon itself: for a phenomenon the caller cannot see the API answers
+    404 with the code `phenomenon_not_found`. A snapshot that does not exist, belongs to another
+    phenomenon or is no longer in its history answers 404 with the code
+    `index_snapshot_not_found`.
+    """)
+  @summary("A phenomenon's index at a past computation.")
+  @route("/{phenomenonId}/index/history/{snapshotId}")
+  @get
+  @useAuth(NoAuth | BearerAuth)
+  op getPhenomenonIndexSnapshot(
+    @path phenomenonId: PhenomenonId,
+    @path snapshotId: IndexSnapshotId,
+  ): PhenomenonIndex | BadRequestError | NotFoundError;
 }
 
 // Incident reports
@@ -844,7 +1176,7 @@ scalar IncidentReportId extends int32;
 
 @doc("""
   The value a report gives one characteristic, by the characteristic's type: a number for
-  `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
+  `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
   the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
   """)
 union CharacteristicValue {
@@ -916,8 +1248,8 @@ model IncidentReportPage {
     whole number has decimals, a text is empty, or a date is not a valid `YYYY-MM-DD`.
   - `number_out_of_range`: a number is below the minimum or above the maximum.
   - `text_too_long`: a text is longer than the characteristic's maximum length.
-  - `unknown_category_option`: no option of the category has that key.
-  - `category_option_retired`: the option is retired and takes no new reports.
+  - `unknown_choice_option`: no option of the choice characteristic has that key.
+  - `choice_option_retired`: the option is retired and takes no new reports.
   """)
 namespace IncidentReports {
   @doc("""
@@ -1043,21 +1375,26 @@ namespace Accounts {
   op getMyAccount(): Account | UnauthorizedError;
 
   @doc("""
-    Changes the caller's own first name, last name and email. The change is written to the
-    identity provider first and then to the account, so it shows at once and is still there
-    after signing out and in. Nothing changes when the request fails.
+    Changes the caller's own first and last name. The change is written to the identity
+    provider first and then to the account, so it shows at once and is still there after
+    signing out and in. Nothing changes when the request fails.
+    
+    The email does not change here. The person changes it through the identity provider,
+    which sends a link to the new address; the account shows the new email once that link
+    is followed and a token carries it. Until then the previous email stays. A body whose
+    `email` is not the account's current one answers 400 `email_change_needs_confirmation`.
     
     A value outside the limits of the request body answers 400 `invalid_request`, as
     everywhere else. A value inside them that the identity provider refuses answers 400
-    `invalid_account_details`; an email that another account already has answers 409
-    `email_already_in_use`; an identity provider that could not be reached, or that failed
-    in another way, answers 503 `account_update_unavailable`.
+    `invalid_account_details`; an identity provider that could not be reached, or that
+    failed in another way, answers 503 `account_update_unavailable`. It no longer answers
+    409, since the email does not change; the response stays listed for older clients.
     """)
   @summary("Edit the caller's own details.")
   @route("/me/profile")
   @put
   @extension("x-minimum-role", "user")
-  op updateMyProfile(@body body: AccountProfile):
+  op updateMyProfile(@body body: MyProfile):
     | Account
     | BadRequestError
     | UnauthorizedError
@@ -1137,6 +1474,12 @@ namespace Accounts {
     `updateMyProfile` does: 400 `invalid_account_details`, 409 `email_already_in_use` and
     503 `account_update_unavailable`, and nothing changes in any of them. The person sees the
     new details the next time they sign in.
+    
+    An admin's change of email is trusted: the new address counts as verified, so the person
+    signs in with it without following any link. They are told of the change by mail, at
+    the new address and at the previous one. An admin's own email is not changed here: on
+    their own account, a body whose `email` is not the current one answers 400
+    `email_change_needs_confirmation`, as `updateMyProfile` does.
     """)
   @summary("Edit an account's details.")
   @route("/{accountId}/profile")

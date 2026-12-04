@@ -17,13 +17,24 @@ happen before the first endpoint is written, because the contract depends on it.
 
 Something the atlas maps, such as gender violence or contaminated water in the
 metropolitan area. Each one has its own map, painted by its phenomenon index. It has an
-id, a name, a description, a status, a set of characteristics, a weighting function and a
-refresh interval. The id is a positive integer assigned by the API that never changes and
-is never reused.
+id, a name, a description, a status, a category, a set of characteristics, a weighting
+function, a refresh interval, index color stops and, optionally, index smoothing. The id is a positive
+integer assigned by the API that never changes and is never reused.
 
 Phenomena are generic: what is recorded about each one and how its index is computed are
 data an admin defines, not code. Two phenomena are the same only if they have the same id.
 See ADR 0012.
+
+### Category
+
+A group of phenomena that a map can show together, each phenomenon as one layer of the
+same view, such as violence or water. It has an id, a name and a description. Categories
+are a closed list that admins keep; a phenomenon refers to its category by id, so renaming
+a category renames it everywhere. Names are unique ignoring case, accents and repeated
+spaces. Every published or archived phenomenon belongs to exactly one category; a draft
+may have none yet. A category can only be deleted while no phenomenon uses it. Not to be
+confused with a choice characteristic, which was called a category characteristic before
+ADR 0019. See ADR 0020.
 
 ### Phenomenon status
 
@@ -46,13 +57,14 @@ the weighting function.
 ### Characteristic type
 
 What kind of value a characteristic holds: a **number** (optionally whole, within a range,
-with a unit), **yes/no**, a **category**, free **text**, or a **date**. Number, yes/no and
-category characteristics can be used by the weighting function; text and date
-characteristics are only recorded.
+with a unit), **yes/no**, a **choice** among a closed list of options, free **text**, or a
+**date**. Number, yes/no and choice characteristics can be used by the weighting function;
+text and date characteristics are only recorded. A choice characteristic was called a
+category characteristic until ADR 0019; "category" is not a characteristic type.
 
-### Category option
+### Choice option
 
-One of the closed list of values of a category characteristic. It has a key, a label and a
+One of the closed list of values of a choice characteristic. It has a key, a label and a
 numeric weight, which is what the option counts as in the weighting function. Like a
 characteristic, it is retired rather than removed.
 
@@ -72,6 +84,27 @@ A new phenomenon starts with 60. The index is recomputed at least once per inter
 the map shows the last computed index in between. It is public once the phenomenon is
 published. See ADR 0015.
 
+### Index smoothing
+
+How a phenomenon's index forgets old incident reports: a half-life and a rest value, or none.
+With none, which a new phenomenon starts with, every computation uses all of the phenomenon's
+reports. With smoothing, a computation uses only the reports filed since the previous one,
+and blends each region's new value with its previous index, keeping half of the previous
+index per half-life elapsed. A region with no new value, such as a mean over no new reports,
+drifts towards the rest value. It starts again from every report the first time, after the
+region partition changes and after the weighting function, or what it reads of the
+characteristics, changes. See ADR 0021 and ADR 0024.
+
+### Index color stops
+
+Where a phenomenon's map turns from green to red: a list of 2 to 7 index values, strictly
+increasing, or strictly decreasing when a higher index is better. The first is painted the
+greenest, the last the reddest, and those between take evenly spaced colours of one fixed
+ramp through yellow. Between stops the colour is interpolated, and an index beyond the first
+or the last stop takes its colour. A region with no index is painted apart, never green.
+An admin sets them; a draft may have none, a published or archived phenomenon always has
+them. See ADR 0022.
+
 ### Incident report
 
 An account's statement that something related to one phenomenon happened. It records the
@@ -87,19 +120,30 @@ by their own author. See `roles.md` and ADR 0013.
 
 The value the weighting function of a phenomenon gives each region of the current region
 partition, from the incident reports filed in that region. It is what the maps paint,
-and everyone can see it, anonymous visitors included. A region where the function is
+through the phenomenon's index color stops, and everyone can see it, anonymous visitors included. A region where the function is
 undefined, such as a division by zero, has no index, which is not the same as an index of
-0. It is stored and recomputed when due (see Index computation), and everyone sees the
-last complete computation. Incident reports filed in a region that a later partition
-version retired count in the current region that overlaps most with it. See ADR 0016.
+0. It is stored and recomputed in the background (see Index computation), and everyone sees the
+last complete computation. A phenomenon with index smoothing blends each computation
+with its previous index. Incident reports filed in a region that a later partition version
+retired count in the current region that overlaps most with it. See ADR 0016, ADR 0021,
+ADR 0022 and ADR 0024.
 
 ### Index computation
 
 One run that recomputes a phenomenon's index for every region of the current region
 partition, recording when it started and the phenomenon revision and partition version it
-used. A published phenomenon is due for one when it never had one, its refresh interval
-has elapsed, its revision changed (any saved change to it, its status included) or the
-region partition changed. See ADR 0016 and ADR 0017.
+used. A published phenomenon gets one once per refresh interval, and soon after it is
+published, after any change to it and after the region partition changes. Until its first
+one, a newly published phenomenon has no index. Every computation that changes the index is
+also kept in the index history. See ADR 0016, ADR 0018 and ADR 0023.
+
+### Index history
+
+The saved computations of a phenomenon's index, which its map can go back to. Every one of the
+last 7 days is kept, and before that the last one of each day in the metropolitan area. Only
+those made since both the current region partition and the phenomenon's last change are
+shown, so each is painted on the current regions with the current index color stops. See
+ADR 0023.
 
 ### Account
 

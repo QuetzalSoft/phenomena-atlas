@@ -1,6 +1,6 @@
 # 0017 - The index recomputation is triggered by EventBridge Scheduler and Lambda
 
-- Status: accepted
+- Status: superseded by `0018-phenomenon-index-on-pg-boss.md`
 - Date: 2026-11-22
 
 ## Context
