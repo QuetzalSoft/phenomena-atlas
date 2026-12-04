@@ -1,4 +1,4 @@
-# 0019 - Email is sent over SMTP, through Gmail in deployments and Mailpit locally
+# 0027 - Email is sent over SMTP, through Gmail in deployments and Mailpit locally
 
 - Status: accepted
 - Date: 2026-11-30
