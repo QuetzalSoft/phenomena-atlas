@@ -8,7 +8,7 @@
 
 The web interface is written in one language. The product serves the Guadalajara
 metropolitan area, so it has to be available in Spanish and in English, and the mail it
-sends (`0019-email-over-smtp.md`, issue #45) has to reach each person in the language they
+sends (`0027-email-over-smtp.md`, issue #45) has to reach each person in the language they
 prefer.
 
 Only the interface and the mail are in scope. Content that admins write, such as phenomenon
@@ -21,7 +21,7 @@ Three facts shape the choice:
 - The API sends the mail, in a job queued when something happens (ADR 0018), and must know
   the recipient's language without calling Keycloak.
 - Keycloak shows its own login and registration pages and sends its own mail (ADR 0008,
-  `0019-email-over-smtp.md`), so those must follow the same language or the person sees two.
+  `0027-email-over-smtp.md`), so those must follow the same language or the person sees two.
 - The API already returns a stable `code` with every error, so a client can translate an
   error without reading its English `message`. Role and status values are identifiers and
   do not change.
