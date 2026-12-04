@@ -1,6 +1,6 @@
 # 0027 - Email is sent over SMTP, through Gmail in deployments and Mailpit locally
 
-- Status: accepted
+- Status: accepted, amended by `0028-email-change-is-confirmed-by-keycloak.md`
 - Date: 2026-11-30
 
 ## Context
