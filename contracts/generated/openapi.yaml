@@ -2151,6 +2151,45 @@ components:
           type: boolean
           description: A retired option is kept on existing reports but not offered for new ones.
       description: One option of a choice characteristic.
+    ComplaintContact:
+      type: object
+      required:
+        - label
+        - phones
+        - emails
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+          description: Who it is, such as `Línea 103` or `Fiscalía del Estado`.
+        phones:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintPhone'
+          maxItems: 5
+          description: Shown as links that call them.
+        emails:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintEmail'
+          maxItems: 5
+          description: Shown as links that write to them.
+      description: |-
+        An institution or a service where a formal complaint about a phenomenon can be made, and how
+        to reach it. It has at least one phone number or email address.
+    ComplaintEmail:
+      type: string
+      maxLength: 254
+      pattern: ^[^\s@]+@[^\s@]+\.[^\s@]+$
+      description: An email address to write to, such as `denuncias@example.org`.
+    ComplaintPhone:
+      type: string
+      pattern: ^\+?[0-9][0-9 ]{1,18}[0-9]$
+      description: |-
+        A phone number to call, as it is dialled: digits and spaces, with an optional leading `+`
+        and country code, such as `073` or `+52 33 3668 2400`. From 3 to 20 characters.
     DateCharacteristic:
       type: object
       required:
@@ -2203,6 +2242,29 @@ components:
           additionalProperties: {}
           description: Optional structured context. Its shape depends on code.
       description: The error shape returned by every failing request.
+    FormalComplaint:
+      type: object
+      required:
+        - message
+        - contacts
+      properties:
+        message:
+          type: string
+          maxLength: 2000
+          description: |-
+            Plain text, such as which authority handles complaints about the phenomenon. Line breaks
+            are kept. Empty: no message.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintContact'
+          maxItems: 10
+          description: 'In the order they are shown. Empty: no contacts.'
+      description: |-
+        What the person filing an incident report is told before they confirm it: that a report in
+        the atlas does not replace a formal complaint, and where to make one. Written by an admin for
+        each phenomenon, in one language, like its name and description. It does not change the map.
+        See ../docs/adr/0030-formal-complaint.md.
     GeoJson.Geometry:
       anyOf:
         - $ref: '#/components/schemas/GeoJson.Point'
@@ -2855,6 +2917,7 @@ components:
         - indexSmoothing
         - indexColorStops
         - notifications
+        - formalComplaint
         - status
         - revision
         - createdAt
@@ -2901,6 +2964,9 @@ components:
             - $ref: '#/components/schemas/NotificationSettings'
             - type: 'null'
           description: 'Null: nobody is told when a region worsens. A new phenomenon starts with null.'
+        formalComplaint:
+          $ref: '#/components/schemas/FormalComplaint'
+          description: A new phenomenon starts with an empty message and no contacts.
         status:
           $ref: '#/components/schemas/PhenomenonStatus'
         revision:
@@ -2975,10 +3041,16 @@ components:
             Omitted: the current notification settings are kept, so a client that does not know this
             field cannot clear them. `null`: notifications are turned off, and nobody is told when a
             region worsens.
+        formalComplaint:
+          $ref: '#/components/schemas/FormalComplaint'
+          description: |-
+            Omitted: the current formal complaint is kept, so a client that does not know this field
+            cannot clear it. To remove it, send an empty message and no contacts.
       description: |-
         A new definition for an existing phenomenon. It replaces the previous one as a whole,
-        except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing, indexColorStops
-        or notifications keeps its current value.
+        except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing, indexColorStops,
+        notifications or formalComplaint keeps its current value. A change to nothing but the formal
+        complaint does not recompute the index, and does not restart its history.
     PhenomenonDefinition:
       type: object
       required:
@@ -3058,7 +3130,9 @@ components:
           type: integer
           format: int32
           minimum: 1
-          description: The revision of the phenomenon it used.
+          description: |-
+            The revision of the phenomenon it used. A change to nothing but the formal complaint does
+            not need a new computation, so the phenomenon's `revision` may have moved past it.
         partitionVersion:
           type: integer
           format: int32
@@ -3083,7 +3157,10 @@ components:
         since:
           type: string
           format: date-time
-          description: "Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`."
+          description: |-
+            Where the history starts: the later of the current partition's `createdAt` and the
+            phenomenon's last change, other than one to its formal complaint alone. So it may be
+            earlier than the phenomenon's `updatedAt`.
         items:
           type: array
           items:
@@ -3092,7 +3169,8 @@ components:
       description: |-
         The saved computations of a phenomenon's index that its map can go back to. Only those made
         since both the current region partition and the phenomenon's last change count, so every one
-        of them is painted on the current regions with the current color stops. Each computation of
+        of them is painted on the current regions with the current color stops. A change to nothing
+        but the phenomenon's formal complaint does not count, because it does not change the map. Each computation of
         the last 7 days is kept; before that, the last one of each day in the metropolitan area.
     PhenomenonList:
       type: object

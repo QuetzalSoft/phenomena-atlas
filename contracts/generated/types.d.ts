@@ -881,6 +881,25 @@ export interface components {
             /** @description A retired option is kept on existing reports but not offered for new ones. */
             retired: boolean;
         };
+        /**
+         * @description An institution or a service where a formal complaint about a phenomenon can be made, and how
+         *     to reach it. It has at least one phone number or email address.
+         */
+        ComplaintContact: {
+            /** @description Who it is, such as `Línea 103` or `Fiscalía del Estado`. */
+            label: string;
+            /** @description Shown as links that call them. */
+            phones: components["schemas"]["ComplaintPhone"][];
+            /** @description Shown as links that write to them. */
+            emails: components["schemas"]["ComplaintEmail"][];
+        };
+        /** @description An email address to write to, such as `denuncias@example.org`. */
+        ComplaintEmail: string;
+        /**
+         * @description A phone number to call, as it is dialled: digits and spaces, with an optional leading `+`
+         *     and country code, such as `073` or `+52 33 3668 2400`. From 3 to 20 characters.
+         */
+        ComplaintPhone: string;
         /** @description A calendar date. Recorded with the report, but not usable in the weighting function. */
         DateCharacteristic: {
             /**
@@ -914,6 +933,21 @@ export interface components {
             details?: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * @description What the person filing an incident report is told before they confirm it: that a report in
+         *     the atlas does not replace a formal complaint, and where to make one. Written by an admin for
+         *     each phenomenon, in one language, like its name and description. It does not change the map.
+         *     See ../docs/adr/0030-formal-complaint.md.
+         */
+        FormalComplaint: {
+            /**
+             * @description Plain text, such as which authority handles complaints about the phenomenon. Line breaks
+             *     are kept. Empty: no message.
+             */
+            message: string;
+            /** @description In the order they are shown. Empty: no contacts. */
+            contacts: components["schemas"]["ComplaintContact"][];
         };
         /** @description Any GeoJSON geometry. */
         "GeoJson.Geometry": components["schemas"]["GeoJson.Point"] | components["schemas"]["GeoJson.LineString"] | components["schemas"]["GeoJson.Polygon"] | components["schemas"]["GeoJson.MultiPoint"] | components["schemas"]["GeoJson.MultiPolygon"];
@@ -1310,6 +1344,8 @@ export interface components {
             indexColorStops: components["schemas"]["IndexColorStopsItem"] | null;
             /** @description Null: nobody is told when a region worsens. A new phenomenon starts with null. */
             notifications: components["schemas"]["NotificationSettings"] | null;
+            /** @description A new phenomenon starts with an empty message and no contacts. */
+            formalComplaint: components["schemas"]["FormalComplaint"];
             status: components["schemas"]["PhenomenonStatus"];
             /**
              * Format: int32
@@ -1323,8 +1359,9 @@ export interface components {
         };
         /**
          * @description A new definition for an existing phenomenon. It replaces the previous one as a whole,
-         *     except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing, indexColorStops
-         *     or notifications keeps its current value.
+         *     except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing, indexColorStops,
+         *     notifications or formalComplaint keeps its current value. A change to nothing but the formal
+         *     complaint does not recompute the index, and does not restart its history.
          */
         PhenomenonChange: {
             /**
@@ -1358,6 +1395,11 @@ export interface components {
              *     region worsens.
              */
             notifications?: components["schemas"]["NotificationSettings"] | null;
+            /**
+             * @description Omitted: the current formal complaint is kept, so a client that does not know this field
+             *     cannot clear it. To remove it, send an empty message and no contacts.
+             */
+            formalComplaint?: components["schemas"]["FormalComplaint"];
         };
         /** @description What an admin defines about a phenomenon. */
         PhenomenonDefinition: {
@@ -1400,7 +1442,8 @@ export interface components {
             computedAt: string;
             /**
              * Format: int32
-             * @description The revision of the phenomenon it used.
+             * @description The revision of the phenomenon it used. A change to nothing but the formal complaint does
+             *     not need a new computation, so the phenomenon's `revision` may have moved past it.
              */
             phenomenonRevision: number;
             /**
@@ -1415,13 +1458,16 @@ export interface components {
         /**
          * @description The saved computations of a phenomenon's index that its map can go back to. Only those made
          *     since both the current region partition and the phenomenon's last change count, so every one
-         *     of them is painted on the current regions with the current color stops. Each computation of
+         *     of them is painted on the current regions with the current color stops. A change to nothing
+         *     but the phenomenon's formal complaint does not count, because it does not change the map. Each computation of
          *     the last 7 days is kept; before that, the last one of each day in the metropolitan area.
          */
         PhenomenonIndexHistory: {
             /**
              * Format: date-time
-             * @description Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.
+             * @description Where the history starts: the later of the current partition's `createdAt` and the
+             *     phenomenon's last change, other than one to its formal complaint alone. So it may be
+             *     earlier than the phenomenon's `updatedAt`.
              */
             since: string;
             /** @description Oldest first. The latest computation is also the phenomenon's index. */
