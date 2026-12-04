@@ -673,8 +673,9 @@ export interface paths {
          *     token from that link; the token goes in the body, so that it stays out of the URLs the API
          *     logs. Mail scanners open links on their own, so the page asks before calling it.
          *
-         *     When no subscription has the token, because it was already deleted or the link is wrong,
-         *     the API answers 404 with the code `subscription_not_found`.
+         *     When no subscription has the token, because it was already deleted, the link is wrong, or
+         *     the token was signed with a secret that has since changed, the API answers 404 with the
+         *     code `subscription_not_found`.
          */
         post: operations["Notifications_unsubscribe"];
         delete?: never;
@@ -1597,7 +1598,7 @@ export interface components {
         Unsubscription: {
             /**
              * @description Taken from the link as it is. Each subscription has one token, the same in all its mails,
-             *     valid for as long as the subscription exists.
+             *     valid until the subscription is deleted or the secret that signs it changes.
              */
             token: string;
         };
