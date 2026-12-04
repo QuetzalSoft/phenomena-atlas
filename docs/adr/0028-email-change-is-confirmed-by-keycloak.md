@@ -39,10 +39,20 @@ Three ways were considered for a person changing their own email:
 ## Decision
 
 **A person changes their own email through Keycloak's `UPDATE_EMAIL` action.** The realm
-enables the action. The web starts it from the person's profile and comes back there when
-Keycloak is done. Until the link in the new address is followed, the previous email is the
-account's, and signing in with it works. Once it is followed, the next token carries the new
-email and the account takes it, as it takes any profile change from a token (ADR 0014).
+enables the action. The web starts it from the person's profile. Until the link in the new
+address is followed, the previous email is the account's, and signing in with it works. Once
+it is followed, the next token carries the new email and the account takes it, as it takes
+any profile change from a token (ADR 0014).
+
+Keycloak keeps the new address as pending and does not come back to the app on its own after
+saying the link was sent, or after the link is followed. The web client's base URL is the
+account page, so Keycloak's pages show a link back to it. It is a plain link, not a new
+sign-in: while a change is pending, signing in shows Keycloak's "update email" page again,
+which would greet the person right after they asked for the change.
+
+While a change is pending, each sign-in shows that page first. From it the person resends
+the link, enters another address, or enters their current one to drop the change, and then
+goes on. It is one more step, not a lock.
 
 **`updateMyProfile` no longer changes the email.** Its body is `MyProfile`: first and last
 name, and an optional `email` kept for the clients that send it back. The current email,
@@ -74,7 +84,8 @@ Bad, and accepted deliberately:
 - The previous address is not told that the email changed when the person changes it
   themselves; Keycloak does not send that mail. It is told when an admin changes it.
 - The app shows the new email only once a token carries it: after the next token refresh,
-  or signing in again.
+  within minutes, or signing in again.
+- Until the link is followed, each sign-in stops at Keycloak's "update email" page.
 - A mistyped address typed by an admin is trusted. The admin sees it in the accounts list,
   and the mail of the change goes to the previous address as well, so it is noticed and
   corrected by an admin.
