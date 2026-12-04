@@ -93,8 +93,9 @@ enum Locale {
 @doc("""
   A person known to the API, created the first time they call it with a valid token.
   The profile fields are copied from that token and refreshed when they change. The first
-  name, last name and email can also be edited, with `updateMyProfile` and
-  `updateAccountProfile`.
+  and last name can also be edited, with `updateMyProfile` and `updateAccountProfile`. The
+  email is changed by an admin with `updateAccountProfile`, or by its owner through the
+  identity provider, which confirms the new address first.
   """)
 model Account {
   @doc("The API's own identifier for the account.")
@@ -162,6 +163,32 @@ model AccountProfile {
   @format("email")
   @maxLength(254)
   email: string;
+}
+
+@doc("""
+  The details of their own account that a person can edit here: the first and last name.
+  Their email is changed through the identity provider, which sends a link to the new
+  address and changes it only when that link is followed.
+  """)
+model MyProfile {
+  @doc("The person's first name, as the identity provider keeps it.")
+  @minLength(1)
+  @maxLength(100)
+  firstName: string;
+
+  @doc("The person's last name, as the identity provider keeps it.")
+  @minLength(1)
+  @maxLength(100)
+  lastName: string;
+
+  @doc("""
+    Deprecated, to be removed: leave it out. Accepted when it is the account's current
+    email, ignoring case, so clients that send it back unchanged keep working. Any other
+    address answers 400 `email_change_needs_confirmation` and changes nothing.
+    """)
+  @format("email")
+  @maxLength(254)
+  email?: string;
 }
 
 @doc("The request does not match the contract. `details` lists what was wrong.")
@@ -1369,21 +1396,26 @@ namespace Accounts {
   op getMyAccount(): Account | UnauthorizedError;
 
   @doc("""
-    Changes the caller's own first name, last name and email. The change is written to the
-    identity provider first and then to the account, so it shows at once and is still there
-    after signing out and in. Nothing changes when the request fails.
+    Changes the caller's own first and last name. The change is written to the identity
+    provider first and then to the account, so it shows at once and is still there after
+    signing out and in. Nothing changes when the request fails.
+    
+    The email does not change here. The person changes it through the identity provider,
+    which sends a link to the new address; the account shows the new email once that link
+    is followed and a token carries it. Until then the previous email stays. A body whose
+    `email` is not the account's current one answers 400 `email_change_needs_confirmation`.
     
     A value outside the limits of the request body answers 400 `invalid_request`, as
     everywhere else. A value inside them that the identity provider refuses answers 400
-    `invalid_account_details`; an email that another account already has answers 409
-    `email_already_in_use`; an identity provider that could not be reached, or that failed
-    in another way, answers 503 `account_update_unavailable`.
+    `invalid_account_details`; an identity provider that could not be reached, or that
+    failed in another way, answers 503 `account_update_unavailable`. It no longer answers
+    409, since the email does not change; the response stays listed for older clients.
     """)
   @summary("Edit the caller's own details.")
   @route("/me/profile")
   @put
   @extension("x-minimum-role", "user")
-  op updateMyProfile(@body body: AccountProfile):
+  op updateMyProfile(@body body: MyProfile):
     | Account
     | BadRequestError
     | UnauthorizedError
@@ -1485,6 +1517,12 @@ namespace Accounts {
     `updateMyProfile` does: 400 `invalid_account_details`, 409 `email_already_in_use` and
     503 `account_update_unavailable`, and nothing changes in any of them. The person sees the
     new details the next time they sign in.
+    
+    An admin's change of email is trusted: the new address counts as verified, so the person
+    signs in with it without following any link. They are told of the change by mail, at
+    the new address and at the previous one. An admin's own email is not changed here: on
+    their own account, a body whose `email` is not the current one answers 400
+    `email_change_needs_confirmation`, as `updateMyProfile` does.
     """)
   @summary("Edit an account's details.")
   @route("/{accountId}/profile")
