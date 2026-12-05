@@ -383,6 +383,23 @@ namespace Regions {
   @useAuth(NoAuth)
   op getRegionPartition(): RegionPartition | NotFoundError;
 
+  @doc("""
+    Returns the regions of the latest partition version as a CSV table, one row each, with the
+    columns `regionId`, `name` and `municipalityCode`. It is what a person looks up a
+    region's id in, to fill the `regionId` column of a bulk load of incident reports. Answers
+    404 with the code `partition_not_loaded` before the initial partition is loaded.
+    """)
+  @summary("The regions of the current partition, as CSV.")
+  @route("/region-partition/reference")
+  @get
+  @useAuth(NoAuth)
+  op getRegionReference():
+    | {
+        @header contentType: "text/csv";
+        @body reference: string;
+      }
+    | NotFoundError;
+
   @doc("Lists the saved partition versions and what each one changed, newest first.")
   @summary("List partition versions.")
   @route("/region-partition/versions")
@@ -1249,7 +1266,9 @@ namespace Phenomena {
 //
 // Any signed-in account files reports about a published phenomenon. A report is accepted
 // as filed and never changes. It records a region and a date, never a point or a time, and
-// its author is returned to nobody but that author. See ../docs/adr/0013-incident-reports.md.
+// its author is returned to nobody but that author. An analyst or an admin can also load many
+// reports at once from a CSV file, all or nothing. See ../docs/adr/0013-incident-reports.md and
+// ../docs/adr/0031-bulk-load-of-incident-reports.md.
 
 @doc("An incident report's identifier, assigned by the API. Never changes and is never reused.")
 @minValue(1)
@@ -1312,6 +1331,23 @@ model IncidentReportPage {
 
   @doc("Pass as `cursor` to get the next page. Absent on the last page.")
   nextCursor?: string;
+}
+
+@doc("An incident report load's identifier, assigned by the API. Never reused.")
+@minValue(1)
+scalar IncidentReportLoadId extends int32;
+
+@doc("A bulk load of incident reports that the API accepted: every row of its file was written.")
+model IncidentReportLoad {
+  id: IncidentReportLoadId;
+  phenomenonId: PhenomenonId;
+
+  @doc("How many incident reports the file added.")
+  @minValue(1)
+  reportCount: int32;
+
+  @doc("When the load was accepted.")
+  createdAt: utcDateTime;
 }
 
 @doc("""
@@ -1424,6 +1460,72 @@ namespace IncidentReports {
     @query
     phenomenonId?: PhenomenonId,
   ): IncidentReportPage | BadRequestError | UnauthorizedError | ForbiddenError;
+
+  @doc("""
+    Returns the header row of the CSV file that `loadIncidentReports` takes for this
+    phenomenon, as CSV with no data rows: `regionId`, `occurredOn`, `description`, then the
+    key of each active characteristic. An unknown phenomenon answers 404 with the code
+    `phenomenon_not_found`.
+    """)
+  @summary("The CSV template for loading incident reports.")
+  @route("/phenomena/{phenomenonId}/incident-report-loads/template")
+  @get
+  @extension("x-minimum-role", "analyst")
+  op getIncidentReportLoadTemplate(@path phenomenonId: PhenomenonId):
+    | {
+        @header contentType: "text/csv";
+        @body template: string;
+      }
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError;
+
+  @doc("""
+    Loads many incident reports about one phenomenon from a CSV file, all or nothing: the
+    whole file is checked first, and when any row is wrong nothing is written. A loaded report
+    is an ordinary one, with the same rules and the same error codes as `fileIncidentReport`,
+    and counts toward the index from the next computation. Its author is the caller.
+    
+    The file is UTF-8 text, at most 5 MiB and 10,000 data rows, with a header row. The header
+    has the columns `regionId`, `occurredOn`, optionally `description`, and one column named
+    by the key of each active characteristic, in any order; any other column is refused, and
+    every required active characteristic needs its column. Cells are separated by commas and
+    quoted as in RFC 4180. A date is `YYYY-MM-DD`, a number uses a dot for its decimals, a
+    yes/no is `true` or `false` and a choice is the key of its option. An empty cell is no
+    value, allowed only for an optional characteristic and for the description.
+    `getIncidentReportLoadTemplate` and `getRegionReference` give the header and the ids.
+    
+    Unknown phenomenon: 404 `phenomenon_not_found`. A phenomenon that is not published: 409
+    `phenomenon_not_accepting_reports`. A file with the same bytes as one already loaded into
+    the phenomenon: 409 `incident_report_load_duplicate`. A file that is not a table of the
+    shape above, such as a missing or unknown column, a row with the wrong number of cells or
+    no rows at all: 400 `invalid_csv_file`. Too big: 400 `file_too_large` or `too_many_rows`.
+    
+    A file with wrong rows answers 400 `invalid_incident_report_load`. Its `details.problems`
+    lists them, at most 100, each with the `row` (the line of the file, the header being line
+    1), the `column` and a `code`: any of those of `fileIncidentReport`, or
+    `invalid_region_id` when `regionId` is not a whole number, or `invalid_occurred_on` when
+    `occurredOn` is not a `YYYY-MM-DD` date. `details.truncated` is `true` when there were
+    more.
+    """)
+  @summary("Load incident reports from a CSV file.")
+  @route("/phenomena/{phenomenonId}/incident-report-loads")
+  @post
+  @extension("x-minimum-role", "analyst")
+  op loadIncidentReports(
+    @path phenomenonId: PhenomenonId,
+    @header contentType: "text/csv",
+    @body file: string,
+  ):
+    | {
+        @statusCode _: 201;
+        @body load: IncidentReportLoad;
+      }
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError
+    | ConflictError;
 
   @doc("""
     Removes a report, for abuse or to erase personal data. It is the only way a report stops

@@ -34,7 +34,7 @@ The set of roles is fixed. Adding, removing or reshaping a role needs a new ADR.
 | Define a phenomenon: create, change its characteristics and weighting function, publish, archive, delete a draft | deny | deny | deny | allow |
 | List the categories of phenomena | allow | allow | allow | allow |
 | Create, rename, describe and delete categories | deny | deny | deny | allow |
-| Bulk ingestion | deny | deny | allow | allow |
+| Load incident reports in bulk from a CSV file (bulk ingestion) | deny | deny | allow | allow |
 | Read the municipalities and the current region partition | allow | allow | allow | allow |
 | Change the region partition | deny | deny | deny | allow |
 | Read past partition versions and their history | deny | deny | deny | allow |
@@ -68,6 +68,8 @@ states: once filed, it counts toward the index of its phenomenon.
 - Analysts and admins can read individual reports, without their author. A user can read
   only their own.
 - A report records a region, never an exact location (ADR 0013).
+- Analysts and admins can load many reports at once from a CSV file, all or nothing. Each
+  loaded report is an ordinary one, and its author is the account that loaded it (ADR 0031).
 - Everyone, anonymous visitors included, sees the result of weighting all the reports of a
   phenomenon: its index, which is what the maps show.
 - An admin can remove a report, for abuse or to erase personal data. Removing it is the
@@ -78,4 +80,4 @@ states: once filed, it counts toward the index of its phenomenon.
 - Authorization in the contract and the API: #22
 - Incident reports in the API: #46
 - Computing the phenomenon index from its weighting function: #24
-- The bulk ingestion entry point, restricted to analysts and admins: #25
+- The bulk ingestion entry point, restricted to analysts and admins: #25, #84
