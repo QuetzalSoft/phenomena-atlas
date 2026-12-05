@@ -585,6 +585,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/phenomena/{phenomenonId}/index/history-rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of a phenomenon's index history rebuild.
+         * @description Tells whether a phenomenon's index history is up to date with the reports loaded from the
+         *     past. Loading reports older than the last computation asks for a rebuild of the history
+         *     from the earliest of their days, at most a year back, which runs in the background, one at
+         *     a time for each phenomenon. Several loads in a row ask for one rebuild. For a phenomenon the
+         *     caller cannot see the API answers 404 with the code `phenomenon_not_found`. See
+         *     ../docs/adr/0032-index-history-rebuild-after-a-bulk-load.md.
+         */
+        get: operations["Phenomena_getIndexHistoryRebuild"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/phenomena/{phenomenonId}/index/history/{snapshotId}": {
         parameters: {
             query?: never;
@@ -1153,6 +1178,23 @@ export interface components {
          *     of its weight. From 1 minute to 365 days.
          */
         IndexHalfLifeMinutes: number;
+        /** @description Whether a phenomenon's index history is up to date with the reports loaded from the past. */
+        IndexHistoryRebuild: {
+            state: components["schemas"]["IndexHistoryRebuildState"];
+            /**
+             * Format: date
+             * @description The first day the rebuild covers. Present when `state` is `waiting` or `running`, absent
+             *     when it is `up_to_date`.
+             */
+            from?: string;
+        };
+        /**
+         * @description Where a phenomenon's index history stands against the reports loaded from the past:
+         *     `up_to_date` when nothing is waiting, `waiting` when a rebuild has been asked for and has not
+         *     started, `running` while it replays.
+         * @enum {string}
+         */
+        IndexHistoryRebuildState: "up_to_date" | "waiting" | "running";
         /**
          * @description How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
          *     weighting function over only the reports filed since the previous one, and gives each
@@ -1525,15 +1567,19 @@ export interface components {
             regions: components["schemas"]["RegionIndex"][];
         };
         /**
-         * @description The saved computations of a phenomenon's index that its map can go back to. Only those made
-         *     since both the current region partition and the phenomenon's last change count, so every one
-         *     of them is painted on the current regions with the current color stops. Each computation of
-         *     the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+         * @description The saved computations of a phenomenon's index that its map can go back to. Only those made,
+         *     or rebuilt, under the current region partition and the phenomenon's current definition count,
+         *     so every one of them is painted on the current regions with the current color stops. Each
+         *     computation of the last 7 days is kept; before that, the last one of each day in the
+         *     metropolitan area. A load of reports from the past rebuilds the history from their date (see
+         *     `getIndexHistoryRebuild`), and what it rebuilds is shown from that date.
          */
         PhenomenonIndexHistory: {
             /**
              * Format: date-time
-             * @description Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.
+             * @description Where the history starts: the earliest computation from which every later one was made, or
+             *     rebuilt, under the current partition and the phenomenon's current definition. Without a
+             *     rebuild, the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.
              */
             since: string;
             /** @description Oldest first. The latest computation is also the phenomenon's index. */
@@ -3368,6 +3414,65 @@ export interface operations {
             };
             /** @description The request does not match the contract. `details` lists what was wrong. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Phenomena_getIndexHistoryRebuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexHistoryRebuild"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The access token is missing, invalid or expired. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
