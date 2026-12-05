@@ -1591,6 +1591,62 @@ paths:
       security:
         - {}
         - BearerAuth: []
+  /phenomena/{phenomenonId}/index/history-rebuild:
+    get:
+      operationId: Phenomena_getIndexHistoryRebuild
+      summary: The state of a phenomenon's index history rebuild.
+      description: |-
+        Tells whether a phenomenon's index history is up to date with the reports loaded from the
+        past. Loading reports older than the last computation asks for a rebuild of the history
+        from the earliest of their days, at most a year back, which runs in the background, one at
+        a time for each phenomenon. Several loads in a row ask for one rebuild. For a phenomenon the
+        caller cannot see the API answers 404 with the code `phenomenon_not_found`. See
+        ../docs/adr/0032-index-history-rebuild-after-a-bulk-load.md.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexHistoryRebuild'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-minimum-role: analyst
   /phenomena/{phenomenonId}/index/history/{snapshotId}:
     get:
       operationId: Phenomena_getPhenomenonIndexSnapshot
@@ -2640,6 +2696,30 @@ components:
       description: |-
         The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
         of its weight. From 1 minute to 365 days.
+    IndexHistoryRebuild:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          $ref: '#/components/schemas/IndexHistoryRebuildState'
+        from:
+          type: string
+          format: date
+          description: |-
+            The first day the rebuild covers. Present when `state` is `waiting` or `running`, absent
+            when it is `up_to_date`.
+      description: Whether a phenomenon's index history is up to date with the reports loaded from the past.
+    IndexHistoryRebuildState:
+      type: string
+      enum:
+        - up_to_date
+        - waiting
+        - running
+      description: |-
+        Where a phenomenon's index history stands against the reports loaded from the past:
+        `up_to_date` when nothing is waiting, `waiting` when a rebuild has been asked for and has not
+        started, `running` while it replays.
     IndexSmoothing:
       type: object
       required:
@@ -3274,17 +3354,22 @@ components:
         since:
           type: string
           format: date-time
-          description: "Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`."
+          description: |-
+            Where the history starts: the earliest computation from which every later one was made, or
+            rebuilt, under the current partition and the phenomenon's current definition. Without a
+            rebuild, the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.
         items:
           type: array
           items:
             $ref: '#/components/schemas/IndexSnapshotSummary'
           description: Oldest first. The latest computation is also the phenomenon's index.
       description: |-
-        The saved computations of a phenomenon's index that its map can go back to. Only those made
-        since both the current region partition and the phenomenon's last change count, so every one
-        of them is painted on the current regions with the current color stops. Each computation of
-        the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+        The saved computations of a phenomenon's index that its map can go back to. Only those made,
+        or rebuilt, under the current region partition and the phenomenon's current definition count,
+        so every one of them is painted on the current regions with the current color stops. Each
+        computation of the last 7 days is kept; before that, the last one of each day in the
+        metropolitan area. A load of reports from the past rebuilds the history from their date (see
+        `getIndexHistoryRebuild`), and what it rebuilds is shown from that date.
     PhenomenonList:
       type: object
       required:
