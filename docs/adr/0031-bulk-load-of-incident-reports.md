@@ -1,6 +1,6 @@
 # 0031 - Analysts load incident reports in bulk from a CSV file, all or nothing
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-04
 
 ## Context
