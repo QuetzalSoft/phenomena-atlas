@@ -117,6 +117,15 @@ is accepted as filed, with no review, and cannot be edited or withdrawn; only an
 remove one. Individual reports are seen by analysts and admins, without their author, and
 by their own author. See `roles.md` and ADR 0013.
 
+### Incident report load
+
+One CSV file of incident reports that an analyst or an admin adds to a published phenomenon in
+one request. The API checks every row first and, when any is wrong, writes none. Each row
+becomes an ordinary incident report, with the same rules, that counts toward the index from the
+next computation, and whose author is the account that loaded it. The API keeps a record of each
+accepted load: the account, the phenomenon, a hash of the file, how many reports it added and
+when. A file with the same bytes is refused for the same phenomenon a second time. See ADR 0031.
+
 ### Phenomenon index
 
 The value the weighting function of a phenomenon gives each region of the current region
