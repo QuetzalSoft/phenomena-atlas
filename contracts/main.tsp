@@ -1053,13 +1053,41 @@ model IndexSnapshotSummary {
 }
 
 @doc("""
-  The saved computations of a phenomenon's index that its map can go back to. Only those made
-  since both the current region partition and the phenomenon's last change count, so every one
-  of them is painted on the current regions with the current color stops. Each computation of
-  the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+  Where a phenomenon's index history stands against the reports loaded from the past:
+  `up_to_date` when nothing is waiting, `waiting` when a rebuild has been asked for and has not
+  started, `running` while it replays.
+  """)
+enum IndexHistoryRebuildState {
+  upToDate: "up_to_date",
+  waiting: "waiting",
+  running: "running",
+}
+
+@doc("Whether a phenomenon's index history is up to date with the reports loaded from the past.")
+model IndexHistoryRebuild {
+  state: IndexHistoryRebuildState;
+
+  @doc("""
+    The first day the rebuild covers. Present when `state` is `waiting` or `running`, absent
+    when it is `up_to_date`.
+    """)
+  from?: plainDate;
+}
+
+@doc("""
+  The saved computations of a phenomenon's index that its map can go back to. Only those made,
+  or rebuilt, under the current region partition and the phenomenon's current definition count,
+  so every one of them is painted on the current regions with the current color stops. Each
+  computation of the last 7 days is kept; before that, the last one of each day in the
+  metropolitan area. A load of reports from the past rebuilds the history from their date (see
+  `getIndexHistoryRebuild`), and what it rebuilds is shown from that date.
   """)
 model PhenomenonIndexHistory {
-  @doc("Where the history starts: the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.")
+  @doc("""
+    Where the history starts: the earliest computation from which every later one was made, or
+    rebuilt, under the current partition and the phenomenon's current definition. Without a
+    rebuild, the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.
+    """)
   since: utcDateTime;
 
   @doc("Oldest first. The latest computation is also the phenomenon's index.")
@@ -1260,6 +1288,25 @@ namespace Phenomena {
     @path phenomenonId: PhenomenonId,
     @path snapshotId: IndexSnapshotId,
   ): PhenomenonIndex | BadRequestError | NotFoundError;
+
+  @doc("""
+    Tells whether a phenomenon's index history is up to date with the reports loaded from the
+    past. Loading reports older than the last computation asks for a rebuild of the history
+    from the earliest of their days, at most a year back, which runs in the background, one at
+    a time for each phenomenon. Several loads in a row ask for one rebuild. For a phenomenon the
+    caller cannot see the API answers 404 with the code `phenomenon_not_found`. See
+    ../docs/adr/0032-index-history-rebuild-after-a-bulk-load.md.
+    """)
+  @summary("The state of a phenomenon's index history rebuild.")
+  @route("/{phenomenonId}/index/history-rebuild")
+  @get
+  @extension("x-minimum-role", "analyst")
+  op getIndexHistoryRebuild(@path phenomenonId: PhenomenonId):
+    | IndexHistoryRebuild
+    | BadRequestError
+    | UnauthorizedError
+    | ForbiddenError
+    | NotFoundError;
 }
 
 // Incident reports
