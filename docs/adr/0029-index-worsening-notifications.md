@@ -84,12 +84,26 @@ keeps the value and the time it last notified. After that, the region is notifie
 worsens by the threshold beyond that value, or when a whole window has passed and it still meets the
 rule. This state is kept per phenomenon and region, not per account, so a check costs the same
 whatever the number of subscribers. It is cleared when the partition version or the weighting key
-changes, as the values it holds are no longer comparable.
+changes, as the values it holds are no longer comparable: it keeps the partition version and the
+weighting key it was recorded under, and a state recorded under others counts as no previous alert.
 
 **The check runs after every computation that saves a snapshot.** The calculator queues it in the
 same transaction, as a pg-boss job (ADR 0018). There is no schedule of its own: a phenomenon is
 checked exactly as often as it is recomputed. A failure of the check is retried like a computation
 and never undoes it.
+
+**A check has two steps: detecting, then sending.** The first step records, in one transaction, the
+alerts of the snapshot, each with its region, previous value and new value, and updates the state
+of each region it alerts. A snapshot whose alerts were already recorded is not checked again, so a
+retried check never detects twice. Sending is a second step: it mails, from those recorded alerts,
+the accounts not yet recorded for that snapshot. A retried send therefore neither loses alerts nor
+repeats them.
+
+**A history rebuild queues no check** (ADR 0032): not for the steps it replays, and not for the
+index it writes at the end. Its snapshots record their weighting key like any other, so the next
+scheduled computation has comparable snapshots in its window. The state of each region is kept
+across a rebuild: what was notified is not notified again unless the region worsens by the
+threshold beyond it, or a whole window passes.
 
 **A subscription is one account following one published phenomenon**, in all its regions or in a
 chosen list of regions of the current partition. It needs a signed-in account with the role `user`
@@ -121,8 +135,9 @@ when a region is notified again: the value it was last notified at only decides 
 sent, not which values it shows.
 It lists at most 10, the worst first, and says how many more there are. It carries a link that
 deletes the subscription without signing in: it opens the web page `/unsubscribe?token=<token>`,
-with the subscription's signed token, which asks before calling the API. Mail goes through the
-existing SMTP sender (ADR 0027).
+with the subscription's signed token, which asks before calling the API. It also links to the
+account's notifications page, `/notifications` in the web. Mail goes through the existing SMTP
+sender (ADR 0027).
 
 **Each mail is recorded once the SMTP server accepts it, and the record is the account's
 notification history.** A mail that is refused is not recorded, so it is not in the history, and a
@@ -130,6 +145,15 @@ check retried after a failure sends only to the accounts not yet recorded for th
 record holds the account, the phenomenon, the snapshot, when it was sent, and the regions it listed
 with their previous and new values. It does not hold the text of the mail. The values are the
 public index, so keeping them reveals nothing a visitor cannot see.
+
+**Notifications can be turned off and capped without a release.** Two settings of the API's
+configuration, both optional so that no existing setup stops starting:
+
+- `NOTIFICATIONS_ENABLED`, true by default. False turns both checking and sending off.
+- `NOTIFICATIONS_DAILY_MAIL_LIMIT`, with a conservative default: how many notification mails the
+  API sends per day in the metropolitan area (`America/Mexico_City`). It keeps them from using up
+  the SMTP account that also sends account mail (ADR 0027). A mail over the limit is not sent and
+  not recorded, and its alerts are not retried.
 
 **The contract gains:**
 
@@ -176,6 +200,10 @@ Bad, and accepted deliberately:
 - SMTP accounts limit how many mails a day they send. Past that limit mail is refused and the check
   is retried, then left failed; the account's history records nothing for it.
 - Chosen regions retired by a new partition version go silent without telling the subscriber.
+- Alerts over the daily mail limit are lost for the accounts that did not get them: they are not
+  sent later and are not in their history.
+- After a history rebuild that lowered a region's index, the state kept from before can delay its
+  next notification by up to one window.
 - Rotating the secret that signs the unsubscribe tokens makes the link of every mail already sent
   useless; those subscribers have to sign in to unsubscribe.
 - Notification settings add a revision to the phenomenon like any other change, so the history its
