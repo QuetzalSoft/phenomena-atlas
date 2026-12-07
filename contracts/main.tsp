@@ -664,7 +664,7 @@ scalar NotificationWindowMinutes extends int32;
 @doc("""
   When the subscribers of a phenomenon are told by mail that a region got worse. See
   ../docs/adr/0029-index-worsening-notifications.md.
-
+  
   Worse means towards the last color stop: a higher index when the stops increase, and a lower
   one when they decrease, as for a phenomenon where a higher index is better. A region worsened
   in a computation when its new value is worse than the best value it had within the window by
@@ -673,7 +673,7 @@ scalar NotificationWindowMinutes extends int32;
   only from the computations made within the window with the same partition version and the
   same weighting function as the new one, so a region with nothing to compare with is not
   notified, and neither is a region with no index.
-
+  
   A notified region is not notified again for the same worsening: only once it worsens by
   `threshold` beyond the value it was notified at, or once a whole window has passed and it
   has still worsened. Only a worsening is notified, never an improvement.
@@ -694,6 +694,57 @@ model NotificationSettings {
   @minValue(0)
   @maxValue(6)
   floorStop?: int32;
+}
+
+@doc("""
+  A phone number to call, as it is dialled: digits and spaces, with an optional leading `+`
+  and country code, such as `073` or `+52 33 3668 2400`. From 3 to 20 characters.
+  """)
+@pattern("^\\+?[0-9][0-9 ]{1,18}[0-9]$")
+scalar ComplaintPhone extends string;
+
+@doc("An email address to write to, such as `denuncias@example.org`.")
+@maxLength(254)
+@pattern("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+scalar ComplaintEmail extends string;
+
+@doc("""
+  An institution or a service where a formal complaint about a phenomenon can be made, and how
+  to reach it. It has at least one phone number or email address.
+  """)
+model ComplaintContact {
+  @doc("Who it is, such as `Línea 103` or `Fiscalía del Estado`.")
+  @minLength(1)
+  @maxLength(100)
+  @pattern("\\S")
+  label: string;
+
+  @doc("Shown as links that call them.")
+  @maxItems(5)
+  phones: ComplaintPhone[];
+
+  @doc("Shown as links that write to them.")
+  @maxItems(5)
+  emails: ComplaintEmail[];
+}
+
+@doc("""
+  What the person filing an incident report is told before they confirm it: that a report in
+  the atlas does not replace a formal complaint, and where to make one. Written by an admin for
+  each phenomenon, in one language, like its name and description. It does not change the map.
+  See ../docs/adr/0030-formal-complaint.md.
+  """)
+model FormalComplaint {
+  @doc("""
+    Plain text, such as which authority handles complaints about the phenomenon. Line breaks
+    are kept. Empty: no message.
+    """)
+  @maxLength(2000)
+  message: string;
+
+  @doc("In the order they are shown. Empty: no contacts.")
+  @maxItems(10)
+  contacts: ComplaintContact[];
 }
 
 @doc("""
@@ -942,6 +993,9 @@ model Phenomenon {
   @doc("Null: nobody is told when a region worsens. A new phenomenon starts with null.")
   notifications: NotificationSettings | null;
 
+  @doc("A new phenomenon starts with an empty message and no contacts.")
+  formalComplaint: FormalComplaint;
+
   status: PhenomenonStatus;
 
   @doc("Grows by one on every change. Send it back as `baseRevision` to change the phenomenon.")
@@ -959,8 +1013,9 @@ model PhenomenonList {
 
 @doc("""
   A new definition for an existing phenomenon. It replaces the previous one as a whole,
-  except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing, indexColorStops
-  or notifications keeps its current value.
+  except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing, indexColorStops,
+  notifications or formalComplaint keeps its current value. A change to nothing but the formal
+  complaint does not recompute the index, and does not restart its history.
   """)
 model PhenomenonChange {
   @doc("The revision the change was made against. It must still be the latest.")
@@ -993,6 +1048,12 @@ model PhenomenonChange {
     region worsens.
     """)
   notifications?: NotificationSettings | null;
+
+  @doc("""
+    Omitted: the current formal complaint is kept, so a client that does not know this field
+    cannot clear it. To remove it, send an empty message and no contacts.
+    """)
+  formalComplaint?: FormalComplaint;
 }
 
 @doc("A change of a phenomenon's status.")
@@ -1025,7 +1086,10 @@ model PhenomenonIndex {
   @doc("When the computation started.")
   computedAt: utcDateTime;
 
-  @doc("The revision of the phenomenon it used.")
+  @doc("""
+    The revision of the phenomenon it used. A change to nothing but the formal complaint does
+    not need a new computation, so the phenomenon's `revision` may have moved past it.
+    """)
   @minValue(1)
   phenomenonRevision: int32;
 
@@ -1080,13 +1144,17 @@ model IndexHistoryRebuild {
   so every one of them is painted on the current regions with the current color stops. Each
   computation of the last 7 days is kept; before that, the last one of each day in the
   metropolitan area. A load of reports from the past rebuilds the history from their date (see
-  `getIndexHistoryRebuild`), and what it rebuilds is shown from that date.
+  `getIndexHistoryRebuild`), and what it rebuilds is shown from that date. A change to nothing
+  but the phenomenon's formal complaint does not count as a change of its definition, because it
+  does not change the map.
   """)
 model PhenomenonIndexHistory {
   @doc("""
     Where the history starts: the earliest computation from which every later one was made, or
     rebuilt, under the current partition and the phenomenon's current definition. Without a
-    rebuild, the later of the current partition's `createdAt` and the phenomenon's `updatedAt`.
+    rebuild, the later of the current partition's `createdAt` and the phenomenon's last change,
+    other than one to its formal complaint alone. So it may be earlier than the phenomenon's
+    `updatedAt`.
     """)
   since: utcDateTime;
 
@@ -1129,6 +1197,8 @@ model PhenomenonIndexHistory {
   - `invalid_notification_floor`: `floorStop` is not the position of one of the phenomenon's
     color stops, including when it has none. `details.path` is `/indexColorStops` when the
     change sets new stops and keeps the floor, and `/notifications/floorStop` otherwise.
+  - `complaint_contact_without_way`: a formal complaint contact has no phone number and no
+    email address. `details.path` is `/formalComplaint/contacts/2`, for example.
   """)
 @route("/phenomena")
 namespace Phenomena {
@@ -1705,10 +1775,10 @@ model NotificationPage {
 
 @doc("""
   Following phenomena and reading what was notified.
-
+  
   A subscription is refused with 400 and its own `code` when it breaks a rule. `details.path`
   is a JSON Pointer into the request body to the value at fault, such as `/regions/2`:
-
+  
   - `region_not_found`: the region is not part of the current partition.
   """)
 namespace Notifications {
@@ -1716,7 +1786,7 @@ namespace Notifications {
     Follows a phenomenon, or changes which of its regions the caller follows. An account has
     at most one subscription per phenomenon, so this creates it or replaces its regions, and
     answers the subscription either way. Changing the regions keeps the link of its mails.
-
+    
     Only a published phenomenon can be followed: for a phenomenon the caller cannot see the API
     answers 404 with the code `phenomenon_not_found`, and for a draft or an archived one an
     admin can see it answers 409 with the code `phenomenon_not_accepting_subscriptions`. An
@@ -1747,7 +1817,10 @@ namespace Notifications {
   @route("/accounts/me/subscriptions")
   @get
   @extension("x-minimum-role", "user")
-  op listMySubscriptions(): SubscriptionList | UnauthorizedError | ForbiddenError;
+  op listMySubscriptions():
+    | SubscriptionList
+    | UnauthorizedError
+    | ForbiddenError;
 
   @doc("""
     Stops following a phenomenon, whatever its status. The link of its mails stops working.

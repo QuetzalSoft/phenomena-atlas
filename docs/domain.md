@@ -18,8 +18,8 @@ happen before the first endpoint is written, because the contract depends on it.
 Something the atlas maps, such as gender violence or contaminated water in the
 metropolitan area. Each one has its own map, painted by its phenomenon index. It has an
 id, a name, a description, a status, a category, a set of characteristics, a weighting
-function, a refresh interval, index color stops and, optionally, index smoothing and
-notification settings. The id is a positive
+function, a refresh interval, index color stops, a formal complaint and, optionally, index
+smoothing and notification settings. The id is a positive
 integer assigned by the API that never changes and is never reused.
 
 Phenomena are generic: what is recorded about each one and how its index is computed are
@@ -117,6 +117,16 @@ is accepted as filed, with no review, and cannot be edited or withdrawn; only an
 remove one. Individual reports are seen by analysts and admins, without their author, and
 by their own author. See `roles.md` and ADR 0013.
 
+### Formal complaint
+
+What a person filing an incident report is told before confirming it: that the report only
+feeds the map and does not replace a formal complaint to an authority, and where to make
+one. Each phenomenon has its own, written by an admin: a plain-text message and up to 10
+contacts, each an institution or service with a label and at least one phone number or
+email address. Both may be empty, and then nothing is added to the confirmation. It is
+written in one language, like the phenomenon's name and description, and changing it
+alone neither recomputes the index nor restarts the index history. See ADR 0030.
+
 ### Incident report load
 
 One CSV file of incident reports that an analyst or an admin adds to a published phenomenon in
@@ -143,7 +153,8 @@ ADR 0022 and ADR 0024.
 One run that recomputes a phenomenon's index for every region of the current region
 partition, recording when it started and the phenomenon revision and partition version it
 used. A published phenomenon gets one once per refresh interval, and soon after it is
-published, after any change to it and after the region partition changes. Until its first
+published, after any change to it but one to its formal complaint alone, and after the
+region partition changes. Until its first
 one, a newly published phenomenon has no index. Every computation that changes the index is
 also kept in the index history, and then checked for regions that worsened. See ADR 0016,
 ADR 0018, ADR 0023 and ADR 0029.
@@ -152,8 +163,8 @@ ADR 0018, ADR 0023 and ADR 0029.
 
 The saved computations of a phenomenon's index, which its map can go back to. Every one of the
 last 7 days is kept, and before that the last one of each day in the metropolitan area. Only
-those made since both the current region partition and the phenomenon's last change are
-shown, so each is painted on the current regions with the current index color stops. See
+those made since both the current region partition and the phenomenon's last change, other
+than one to its formal complaint alone, are shown, so each is painted on the current regions with the current index color stops. See
 ADR 0023.
 
 ### Notification settings
