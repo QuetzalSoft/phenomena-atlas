@@ -1216,6 +1216,144 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-minimum-role: admin
+  /phenomena/{phenomenonId}/incident-report-loads:
+    post:
+      operationId: IncidentReports_loadIncidentReports
+      summary: Load incident reports from a CSV file.
+      description: |-
+        Loads many incident reports about one phenomenon from a CSV file, all or nothing: the
+        whole file is checked first, and when any row is wrong nothing is written. A loaded report
+        is an ordinary one, with the same rules and the same error codes as `fileIncidentReport`,
+        and counts toward the index from the next computation. Its author is the caller.
+
+        The file is UTF-8 text, at most 5 MiB and 10,000 data rows, with a header row. The header
+        has the columns `regionId`, `occurredOn`, optionally `description`, and one column named
+        by the key of each active characteristic, in any order; any other column is refused, and
+        every required active characteristic needs its column. Cells are separated by commas and
+        quoted as in RFC 4180. A date is `YYYY-MM-DD`, a number uses a dot for its decimals, a
+        yes/no is `true` or `false` and a choice is the key of its option. An empty cell is no
+        value, allowed only for an optional characteristic and for the description.
+        `getIncidentReportLoadTemplate` and `getRegionReference` give the header and the ids.
+
+        Unknown phenomenon: 404 `phenomenon_not_found`. A phenomenon that is not published: 409
+        `phenomenon_not_accepting_reports`. A file with the same bytes as one already loaded into
+        the phenomenon: 409 `incident_report_load_duplicate`. A file that is not a table of the
+        shape above, such as a missing or unknown column, a row with the wrong number of cells or
+        no rows at all: 400 `invalid_csv_file`. Too big: 400 `file_too_large` or `too_many_rows`.
+
+        A file with wrong rows answers 400 `invalid_incident_report_load`. Its `details.problems`
+        lists them, at most 100, each with the `row` (the line of the file, the header being line
+        1), the `column` and a `code`: any of those of `fileIncidentReport`, or
+        `invalid_region_id` when `regionId` is not a whole number, or `invalid_occurred_on` when
+        `occurredOn` is not a `YYYY-MM-DD` date. `details.truncated` is `true` when there were
+        more.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentReportLoad'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+      x-minimum-role: analyst
+  /phenomena/{phenomenonId}/incident-report-loads/template:
+    get:
+      operationId: IncidentReports_getIncidentReportLoadTemplate
+      summary: The CSV template for loading incident reports.
+      description: |-
+        Returns the header row of the CSV file that `loadIncidentReports` takes for this
+        phenomenon, as CSV with no data rows: `regionId`, `occurredOn`, `description`, then the
+        key of each active characteristic. An unknown phenomenon answers 404 with the code
+        `phenomenon_not_found`.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-minimum-role: analyst
   /phenomena/{phenomenonId}/incident-reports:
     post:
       operationId: IncidentReports_fileIncidentReport
@@ -1453,6 +1591,62 @@ paths:
       security:
         - {}
         - BearerAuth: []
+  /phenomena/{phenomenonId}/index/history-rebuild:
+    get:
+      operationId: Phenomena_getIndexHistoryRebuild
+      summary: The state of a phenomenon's index history rebuild.
+      description: |-
+        Tells whether a phenomenon's index history is up to date with the reports loaded from the
+        past. Loading reports older than the last computation asks for a rebuild of the history
+        from the earliest of their days, at most a year back, which runs in the background, one at
+        a time for each phenomenon. Several loads in a row ask for one rebuild. For a phenomenon the
+        caller cannot see the API answers 404 with the code `phenomenon_not_found`. See
+        ../docs/adr/0032-index-history-rebuild-after-a-bulk-load.md.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexHistoryRebuild'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-minimum-role: analyst
   /phenomena/{phenomenonId}/index/history/{snapshotId}:
     get:
       operationId: Phenomena_getPhenomenonIndexSnapshot
@@ -1585,6 +1779,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RegionPartition'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - {}
+  /region-partition/reference:
+    get:
+      operationId: Regions_getRegionReference
+      summary: The regions of the current partition, as CSV.
+      description: |-
+        Returns the regions of the latest partition version as a CSV table, one row each, with the
+        columns `regionId`, `name` and `municipalityCode`. It is what a person looks up a
+        region's id in, to fill the `regionId` column of a bulk load of incident reports. Answers
+        404 with the code `partition_not_loaded` before the initial partition is loaded.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            text/csv:
+              schema:
+                type: string
         '404':
           description: The resource does not exist.
           content:
@@ -1787,8 +2006,9 @@ paths:
         token from that link; the token goes in the body, so that it stays out of the URLs the API
         logs. Mail scanners open links on their own, so the page asks before calling it.
 
-        When no subscription has the token, because it was already deleted or the link is wrong,
-        the API answers 404 with the code `subscription_not_found`.
+        When no subscription has the token, because it was already deleted, the link is wrong, or
+        the token was signed with a secret that has since changed, the API answers 404 with the
+        code `subscription_not_found`.
       parameters: []
       responses:
         '204':
@@ -2462,6 +2682,33 @@ components:
       format: int32
       minimum: 1
       description: An incident report's identifier, assigned by the API. Never changes and is never reused.
+    IncidentReportLoad:
+      type: object
+      required:
+        - id
+        - phenomenonId
+        - reportCount
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/IncidentReportLoadId'
+        phenomenonId:
+          $ref: '#/components/schemas/PhenomenonId'
+        reportCount:
+          type: integer
+          format: int32
+          minimum: 1
+          description: How many incident reports the file added.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the load was accepted.
+      description: 'A bulk load of incident reports that the API accepted: every row of its file was written.'
+    IncidentReportLoadId:
+      type: integer
+      format: int32
+      minimum: 1
+      description: An incident report load's identifier, assigned by the API. Never reused.
     IncidentReportPage:
       type: object
       required:
@@ -2511,6 +2758,30 @@ components:
       description: |-
         The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
         of its weight. From 1 minute to 365 days.
+    IndexHistoryRebuild:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          $ref: '#/components/schemas/IndexHistoryRebuildState'
+        from:
+          type: string
+          format: date
+          description: |-
+            The first day the rebuild covers. Present when `state` is `waiting` or `running`, absent
+            when it is `up_to_date`.
+      description: Whether a phenomenon's index history is up to date with the reports loaded from the past.
+    IndexHistoryRebuildState:
+      type: string
+      enum:
+        - up_to_date
+        - waiting
+        - running
+      description: |-
+        Where a phenomenon's index history stands against the reports loaded from the past:
+        `up_to_date` when nothing is waiting, `waiting` when a rebuild has been asked for and has not
+        started, `running` while it replays.
     IndexSmoothing:
       type: object
       required:
@@ -3158,20 +3429,25 @@ components:
           type: string
           format: date-time
           description: |-
-            Where the history starts: the later of the current partition's `createdAt` and the
-            phenomenon's last change, other than one to its formal complaint alone. So it may be
-            earlier than the phenomenon's `updatedAt`.
+            Where the history starts: the earliest computation from which every later one was made, or
+            rebuilt, under the current partition and the phenomenon's current definition. Without a
+            rebuild, the later of the current partition's `createdAt` and the phenomenon's last change,
+            other than one to its formal complaint alone. So it may be earlier than the phenomenon's
+            `updatedAt`.
         items:
           type: array
           items:
             $ref: '#/components/schemas/IndexSnapshotSummary'
           description: Oldest first. The latest computation is also the phenomenon's index.
       description: |-
-        The saved computations of a phenomenon's index that its map can go back to. Only those made
-        since both the current region partition and the phenomenon's last change count, so every one
-        of them is painted on the current regions with the current color stops. A change to nothing
-        but the phenomenon's formal complaint does not count, because it does not change the map. Each computation of
-        the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+        The saved computations of a phenomenon's index that its map can go back to. Only those made,
+        or rebuilt, under the current region partition and the phenomenon's current definition count,
+        so every one of them is painted on the current regions with the current color stops. Each
+        computation of the last 7 days is kept; before that, the last one of each day in the
+        metropolitan area. A load of reports from the past rebuilds the history from their date (see
+        `getIndexHistoryRebuild`), and what it rebuilds is shown from that date. A change to nothing
+        but the phenomenon's formal complaint does not count as a change of its definition, because it
+        does not change the map.
     PhenomenonList:
       type: object
       required:
@@ -3469,7 +3745,7 @@ components:
           maxLength: 256
           description: |-
             Taken from the link as it is. Each subscription has one token, the same in all its mails,
-            valid for as long as the subscription exists.
+            valid until the subscription is deleted or the secret that signs it changes.
       description: The token of the unsubscribe link in a notification mail.
     WeightingAggregate:
       type: object

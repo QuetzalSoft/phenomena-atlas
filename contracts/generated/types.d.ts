@@ -439,6 +439,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/phenomena/{phenomenonId}/incident-report-loads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load incident reports from a CSV file.
+         * @description Loads many incident reports about one phenomenon from a CSV file, all or nothing: the
+         *     whole file is checked first, and when any row is wrong nothing is written. A loaded report
+         *     is an ordinary one, with the same rules and the same error codes as `fileIncidentReport`,
+         *     and counts toward the index from the next computation. Its author is the caller.
+         *
+         *     The file is UTF-8 text, at most 5 MiB and 10,000 data rows, with a header row. The header
+         *     has the columns `regionId`, `occurredOn`, optionally `description`, and one column named
+         *     by the key of each active characteristic, in any order; any other column is refused, and
+         *     every required active characteristic needs its column. Cells are separated by commas and
+         *     quoted as in RFC 4180. A date is `YYYY-MM-DD`, a number uses a dot for its decimals, a
+         *     yes/no is `true` or `false` and a choice is the key of its option. An empty cell is no
+         *     value, allowed only for an optional characteristic and for the description.
+         *     `getIncidentReportLoadTemplate` and `getRegionReference` give the header and the ids.
+         *
+         *     Unknown phenomenon: 404 `phenomenon_not_found`. A phenomenon that is not published: 409
+         *     `phenomenon_not_accepting_reports`. A file with the same bytes as one already loaded into
+         *     the phenomenon: 409 `incident_report_load_duplicate`. A file that is not a table of the
+         *     shape above, such as a missing or unknown column, a row with the wrong number of cells or
+         *     no rows at all: 400 `invalid_csv_file`. Too big: 400 `file_too_large` or `too_many_rows`.
+         *
+         *     A file with wrong rows answers 400 `invalid_incident_report_load`. Its `details.problems`
+         *     lists them, at most 100, each with the `row` (the line of the file, the header being line
+         *     1), the `column` and a `code`: any of those of `fileIncidentReport`, or
+         *     `invalid_region_id` when `regionId` is not a whole number, or `invalid_occurred_on` when
+         *     `occurredOn` is not a `YYYY-MM-DD` date. `details.truncated` is `true` when there were
+         *     more.
+         */
+        post: operations["IncidentReports_loadIncidentReports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/phenomena/{phenomenonId}/incident-report-loads/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The CSV template for loading incident reports.
+         * @description Returns the header row of the CSV file that `loadIncidentReports` takes for this
+         *     phenomenon, as CSV with no data rows: `regionId`, `occurredOn`, `description`, then the
+         *     key of each active characteristic. An unknown phenomenon answers 404 with the code
+         *     `phenomenon_not_found`.
+         */
+        get: operations["IncidentReports_getIncidentReportLoadTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/phenomena/{phenomenonId}/incident-reports": {
         parameters: {
             query?: never;
@@ -517,6 +585,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/phenomena/{phenomenonId}/index/history-rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The state of a phenomenon's index history rebuild.
+         * @description Tells whether a phenomenon's index history is up to date with the reports loaded from the
+         *     past. Loading reports older than the last computation asks for a rebuild of the history
+         *     from the earliest of their days, at most a year back, which runs in the background, one at
+         *     a time for each phenomenon. Several loads in a row ask for one rebuild. For a phenomenon the
+         *     caller cannot see the API answers 404 with the code `phenomenon_not_found`. See
+         *     ../docs/adr/0032-index-history-rebuild-after-a-bulk-load.md.
+         */
+        get: operations["Phenomena_getIndexHistoryRebuild"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/phenomena/{phenomenonId}/index/history/{snapshotId}": {
         parameters: {
             query?: never;
@@ -583,6 +676,29 @@ export interface paths {
          *     `partition_not_loaded` before the initial partition is loaded.
          */
         get: operations["Regions_getRegionPartition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/region-partition/reference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The regions of the current partition, as CSV.
+         * @description Returns the regions of the latest partition version as a CSV table, one row each, with the
+         *     columns `regionId`, `name` and `municipalityCode`. It is what a person looks up a
+         *     region's id in, to fill the `regionId` column of a bulk load of incident reports. Answers
+         *     404 with the code `partition_not_loaded` before the initial partition is loaded.
+         */
+        get: operations["Regions_getRegionReference"];
         put?: never;
         post?: never;
         delete?: never;
@@ -673,8 +789,9 @@ export interface paths {
          *     token from that link; the token goes in the body, so that it stays out of the URLs the API
          *     logs. Mail scanners open links on their own, so the page asks before calling it.
          *
-         *     When no subscription has the token, because it was already deleted or the link is wrong,
-         *     the API answers 404 with the code `subscription_not_found`.
+         *     When no subscription has the token, because it was already deleted, the link is wrong, or
+         *     the token was signed with a secret that has since changed, the API answers 404 with the
+         *     code `subscription_not_found`.
          */
         post: operations["Notifications_unsubscribe"];
         delete?: never;
@@ -1045,6 +1162,26 @@ export interface components {
          * @description An incident report's identifier, assigned by the API. Never changes and is never reused.
          */
         IncidentReportId: number;
+        /** @description A bulk load of incident reports that the API accepted: every row of its file was written. */
+        IncidentReportLoad: {
+            id: components["schemas"]["IncidentReportLoadId"];
+            phenomenonId: components["schemas"]["PhenomenonId"];
+            /**
+             * Format: int32
+             * @description How many incident reports the file added.
+             */
+            reportCount: number;
+            /**
+             * Format: date-time
+             * @description When the load was accepted.
+             */
+            createdAt: string;
+        };
+        /**
+         * Format: int32
+         * @description An incident report load's identifier, assigned by the API. Never reused.
+         */
+        IncidentReportLoadId: number;
         /** @description One page of incident reports, most recently filed first. */
         IncidentReportPage: {
             items: components["schemas"]["IncidentReport"][];
@@ -1075,6 +1212,23 @@ export interface components {
          *     of its weight. From 1 minute to 365 days.
          */
         IndexHalfLifeMinutes: number;
+        /** @description Whether a phenomenon's index history is up to date with the reports loaded from the past. */
+        IndexHistoryRebuild: {
+            state: components["schemas"]["IndexHistoryRebuildState"];
+            /**
+             * Format: date
+             * @description The first day the rebuild covers. Present when `state` is `waiting` or `running`, absent
+             *     when it is `up_to_date`.
+             */
+            from?: string;
+        };
+        /**
+         * @description Where a phenomenon's index history stands against the reports loaded from the past:
+         *     `up_to_date` when nothing is waiting, `waiting` when a rebuild has been asked for and has not
+         *     started, `running` while it replays.
+         * @enum {string}
+         */
+        IndexHistoryRebuildState: "up_to_date" | "waiting" | "running";
         /**
          * @description How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
          *     weighting function over only the reports filed since the previous one, and gives each
@@ -1456,18 +1610,23 @@ export interface components {
             regions: components["schemas"]["RegionIndex"][];
         };
         /**
-         * @description The saved computations of a phenomenon's index that its map can go back to. Only those made
-         *     since both the current region partition and the phenomenon's last change count, so every one
-         *     of them is painted on the current regions with the current color stops. A change to nothing
-         *     but the phenomenon's formal complaint does not count, because it does not change the map. Each computation of
-         *     the last 7 days is kept; before that, the last one of each day in the metropolitan area.
+         * @description The saved computations of a phenomenon's index that its map can go back to. Only those made,
+         *     or rebuilt, under the current region partition and the phenomenon's current definition count,
+         *     so every one of them is painted on the current regions with the current color stops. Each
+         *     computation of the last 7 days is kept; before that, the last one of each day in the
+         *     metropolitan area. A load of reports from the past rebuilds the history from their date (see
+         *     `getIndexHistoryRebuild`), and what it rebuilds is shown from that date. A change to nothing
+         *     but the phenomenon's formal complaint does not count as a change of its definition, because it
+         *     does not change the map.
          */
         PhenomenonIndexHistory: {
             /**
              * Format: date-time
-             * @description Where the history starts: the later of the current partition's `createdAt` and the
-             *     phenomenon's last change, other than one to its formal complaint alone. So it may be
-             *     earlier than the phenomenon's `updatedAt`.
+             * @description Where the history starts: the earliest computation from which every later one was made, or
+             *     rebuilt, under the current partition and the phenomenon's current definition. Without a
+             *     rebuild, the later of the current partition's `createdAt` and the phenomenon's last change,
+             *     other than one to its formal complaint alone. So it may be earlier than the phenomenon's
+             *     `updatedAt`.
              */
             since: string;
             /** @description Oldest first. The latest computation is also the phenomenon's index. */
@@ -1643,7 +1802,7 @@ export interface components {
         Unsubscription: {
             /**
              * @description Taken from the link as it is. Each subscription has one token, the same in all its mails,
-             *     valid for as long as the subscription exists.
+             *     valid until the subscription is deleted or the secret that signs it changes.
              */
             token: string;
         };
@@ -2970,6 +3129,131 @@ export interface operations {
             };
         };
     };
+    IncidentReports_loadIncidentReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description The request has succeeded and a new resource has been created as a result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentReportLoad"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The access token is missing, invalid or expired. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The request conflicts with the current state of the resource: it changed since the
+             *     version the request was based on, or the value asked for is already taken.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    IncidentReports_getIncidentReportLoadTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description The access token is missing, invalid or expired. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     IncidentReports_listPhenomenonIncidentReports: {
         parameters: {
             query?: {
@@ -3195,6 +3479,65 @@ export interface operations {
             };
         };
     };
+    Phenomena_getIndexHistoryRebuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                phenomenonId: components["schemas"]["PhenomenonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexHistoryRebuild"];
+                };
+            };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The access token is missing, invalid or expired. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The caller's role does not allow this operation, or the operation's own rules forbid it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     Phenomena_getPhenomenonIndexSnapshot: {
         parameters: {
             query?: never;
@@ -3327,6 +3670,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegionPartition"];
+                };
+            };
+            /** @description The resource does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    Regions_getRegionReference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             /** @description The resource does not exist. */

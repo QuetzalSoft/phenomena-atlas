@@ -1,6 +1,7 @@
 # 0023 - The phenomenon index keeps a history the map can go back through
 
-- Status: accepted, amended by `0029-index-worsening-notifications.md` and `0030-formal-complaint.md`
+- Status: accepted, amended by `0029-index-worsening-notifications.md`,
+  `0030-formal-complaint.md` and `0032-index-history-rebuild-after-a-bulk-load.md`
 - Date: 2026-12-02
 - Amends: `0016-phenomenon-index-computation.md`
 
