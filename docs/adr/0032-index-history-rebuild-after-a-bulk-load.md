@@ -1,6 +1,6 @@
 # 0032 - Loading reports from the past rebuilds the index history from their date
 
-- Status: accepted
+- Status: accepted, amended by `0033-a-rebuild-goes-on-from-the-day-before.md`
 - Date: 2026-12-04
 - Amends: `0021-smoothed-phenomenon-index.md`, `0023-index-history.md`
 
