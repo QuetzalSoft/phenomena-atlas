@@ -8,9 +8,9 @@ info:
     to the database directly.
 
     Before 1.0.0 the contract covers accounts and roles, the municipalities and region
-    partition of the metropolitan area, the definition of phenomena: their
-    characteristics and their weighting function, and the incident reports filed about
-    them.
+    partition of the metropolitan area, the categories phenomena are grouped in, the
+    definition of phenomena: their characteristics and their weighting function, and the
+    incident reports filed about them.
 tags: []
 paths:
   /accounts:
@@ -203,20 +203,147 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-minimum-role: user
+  /accounts/me/locale:
+    put:
+      operationId: Accounts_updateMyLocale
+      summary: Choose the caller's own language.
+      description: |-
+        Changes the language of the caller's own account. It decides the language of the mail the
+        API sends to the account, and the web interface applies it when the person is signed in.
+        The change is written to the identity provider first, so that its own pages and mail match,
+        and then to the account. Nothing changes when the request fails.
+
+        No operation changes the language of another account, admins included.
+
+        A value that is not one of the languages answers 400 `invalid_request`, as everywhere
+        else. An identity provider that could not be reached, or that failed, answers 503
+        `account_update_unavailable`.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: |-
+            The service could not complete the request right now. Nothing was changed, and the
+            request can be tried again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountLocale'
+      x-minimum-role: user
+  /accounts/me/notifications:
+    get:
+      operationId: Notifications_listMyNotifications
+      summary: List my notifications.
+      description: |-
+        Lists the notifications sent to the caller, most recently sent first. A cursor is only
+        valid with the filters of the request that returned it.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: How many notifications to return. Defaults to 50.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+          explode: false
+        - name: cursor
+          in: query
+          required: false
+          description: The `nextCursor` of the previous page.
+          schema:
+            type: string
+          explode: false
+        - name: phenomenonId
+          in: query
+          required: false
+          description: Only notifications about this phenomenon.
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+          explode: false
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-minimum-role: user
   /accounts/me/profile:
     put:
       operationId: Accounts_updateMyProfile
       summary: Edit the caller's own details.
       description: |-
-        Changes the caller's own first name, last name and email. The change is written to the
-        identity provider first and then to the account, so it shows at once and is still there
-        after signing out and in. Nothing changes when the request fails.
+        Changes the caller's own first and last name. The change is written to the identity
+        provider first and then to the account, so it shows at once and is still there after
+        signing out and in. Nothing changes when the request fails.
+
+        The email does not change here. The person changes it through the identity provider,
+        which sends a link to the new address; the account shows the new email once that link
+        is followed and a token carries it. Until then the previous email stays. A body whose
+        `email` is not the account's current one answers 400 `email_change_needs_confirmation`.
 
         A value outside the limits of the request body answers 400 `invalid_request`, as
         everywhere else. A value inside them that the identity provider refuses answers 400
-        `invalid_account_details`; an email that another account already has answers 409
-        `email_already_in_use`; an identity provider that could not be reached, or that failed
-        in another way, answers 503 `account_update_unavailable`.
+        `invalid_account_details`; an identity provider that could not be reached, or that
+        failed in another way, answers 503 `account_update_unavailable`. It no longer answers
+        409, since the email does not change; the response stays listed for older clients.
       parameters: []
       responses:
         '200':
@@ -265,7 +392,164 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AccountProfile'
+              $ref: '#/components/schemas/MyProfile'
+      x-minimum-role: user
+  /accounts/me/subscriptions:
+    get:
+      operationId: Notifications_listMySubscriptions
+      summary: List my subscriptions.
+      description: |-
+        Lists the caller's subscriptions by phenomenon name. A subscription to a phenomenon the
+        caller cannot see, because it was archived, is kept but not listed; it is listed again,
+        and sends mail again, when the phenomenon is published again.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionList'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-minimum-role: user
+  /accounts/me/subscriptions/{phenomenonId}:
+    put:
+      operationId: Notifications_putMySubscription
+      summary: Follow a phenomenon.
+      description: |-
+        Follows a phenomenon, or changes which of its regions the caller follows. An account has
+        at most one subscription per phenomenon, so this creates it or replaces its regions, and
+        answers the subscription either way. Changing the regions keeps the link of its mails.
+
+        Only a published phenomenon can be followed: for a phenomenon the caller cannot see the API
+        answers 404 with the code `phenomenon_not_found`, and for a draft or an archived one an
+        admin can see it answers 409 with the code `phenomenon_not_accepting_subscriptions`. An
+        account without an email the identity provider has verified answers 403 with the code
+        `email_not_verified`.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionChange'
+      x-minimum-role: user
+    delete:
+      operationId: Notifications_deleteMySubscription
+      summary: Stop following a phenomenon.
+      description: |-
+        Stops following a phenomenon, whatever its status. The link of its mails stops working.
+        When the caller does not follow it, the API answers 404 with the code
+        `subscription_not_found`.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
       x-minimum-role: user
   /accounts/{accountId}/profile:
     put:
@@ -277,6 +561,12 @@ paths:
         `updateMyProfile` does: 400 `invalid_account_details`, 409 `email_already_in_use` and
         503 `account_update_unavailable`, and nothing changes in any of them. The person sees the
         new details the next time they sign in.
+
+        An admin's change of email is trusted: the new address counts as verified, so the person
+        signs in with it without following any link. They are told of the change by mail, at
+        the new address and at the previous one. An admin's own email is not changed here: on
+        their own account, a body whose `email` is not the current one answers 400
+        `email_change_needs_confirmation`, as `updateMyProfile` does.
       parameters:
         - name: accountId
           in: path
@@ -409,6 +699,199 @@ paths:
               required:
                 - role
       x-minimum-role: admin
+  /categories:
+    get:
+      operationId: Categories_listCategories
+      summary: List categories.
+      description: |-
+        Lists every category by name. Public, so that a map can offer them to anyone. It says
+        nothing about the phenomena in each category, so it reveals no draft.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryList'
+      security:
+        - {}
+        - BearerAuth: []
+    post:
+      operationId: Categories_createCategory
+      summary: Create a category.
+      description: Creates a category.
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryDefinition'
+      x-minimum-role: admin
+  /categories/{categoryId}:
+    put:
+      operationId: Categories_updateCategory
+      summary: Change a category.
+      description: |-
+        Renames a category or changes its description. Every phenomenon in it shows the new
+        name, because phenomena refer to it by id. An unknown category answers 404 with the
+        code `category_not_found`.
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CategoryId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryDefinition'
+      x-minimum-role: admin
+    delete:
+      operationId: Categories_deleteCategory
+      summary: Delete a category.
+      description: |-
+        Deletes a category that no phenomenon uses, whatever the phenomenon's status. One in use
+        answers 409 with the code `category_in_use`; an unknown one answers 404 with the code
+        `category_not_found`.
+      parameters:
+        - name: categoryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CategoryId'
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-minimum-role: admin
   /health:
     get:
       operationId: getHealth
@@ -532,7 +1015,9 @@ paths:
       summary: Create a phenomenon.
       description: |-
         Creates a phenomenon as a draft, at revision 1. A new phenomenon usually starts with
-        no characteristics and a `blank` weighting function.
+        no characteristics and a `blank` weighting function. It starts with a refresh interval
+        of 60 minutes, an index that is not smoothed and no notifications, all changed by
+        updating the phenomenon.
       parameters: []
       responses:
         '201':
@@ -731,6 +1216,144 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-minimum-role: admin
+  /phenomena/{phenomenonId}/incident-report-loads:
+    post:
+      operationId: IncidentReports_loadIncidentReports
+      summary: Load incident reports from a CSV file.
+      description: |-
+        Loads many incident reports about one phenomenon from a CSV file, all or nothing: the
+        whole file is checked first, and when any row is wrong nothing is written. A loaded report
+        is an ordinary one, with the same rules and the same error codes as `fileIncidentReport`,
+        and counts toward the index from the next computation. Its author is the caller.
+
+        The file is UTF-8 text, at most 5 MiB and 10,000 data rows, with a header row. The header
+        has the columns `regionId`, `occurredOn`, optionally `description`, and one column named
+        by the key of each active characteristic, in any order; any other column is refused, and
+        every required active characteristic needs its column. Cells are separated by commas and
+        quoted as in RFC 4180. A date is `YYYY-MM-DD`, a number uses a dot for its decimals, a
+        yes/no is `true` or `false` and a choice is the key of its option. An empty cell is no
+        value, allowed only for an optional characteristic and for the description.
+        `getIncidentReportLoadTemplate` and `getRegionReference` give the header and the ids.
+
+        Unknown phenomenon: 404 `phenomenon_not_found`. A phenomenon that is not published: 409
+        `phenomenon_not_accepting_reports`. A file with the same bytes as one already loaded into
+        the phenomenon: 409 `incident_report_load_duplicate`. A file that is not a table of the
+        shape above, such as a missing or unknown column, a row with the wrong number of cells or
+        no rows at all: 400 `invalid_csv_file`. Too big: 400 `file_too_large` or `too_many_rows`.
+
+        A file with wrong rows answers 400 `invalid_incident_report_load`. Its `details.problems`
+        lists them, at most 100, each with the `row` (the line of the file, the header being line
+        1), the `column` and a `code`: any of those of `fileIncidentReport`, or
+        `invalid_region_id` when `regionId` is not a whole number, or `invalid_occurred_on` when
+        `occurredOn` is not a `YYYY-MM-DD` date. `details.truncated` is `true` when there were
+        more.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentReportLoad'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The request conflicts with the current state of the resource: it changed since the
+            version the request was based on, or the value asked for is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+      x-minimum-role: analyst
+  /phenomena/{phenomenonId}/incident-report-loads/template:
+    get:
+      operationId: IncidentReports_getIncidentReportLoadTemplate
+      summary: The CSV template for loading incident reports.
+      description: |-
+        Returns the header row of the CSV file that `loadIncidentReports` takes for this
+        phenomenon, as CSV with no data rows: `regionId`, `occurredOn`, `description`, then the
+        key of each active characteristic. An unknown phenomenon answers 404 with the code
+        `phenomenon_not_found`.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-minimum-role: analyst
   /phenomena/{phenomenonId}/incident-reports:
     post:
       operationId: IncidentReports_fileIncidentReport
@@ -895,6 +1518,178 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-minimum-role: analyst
+  /phenomena/{phenomenonId}/index:
+    get:
+      operationId: Phenomena_getPhenomenonIndex
+      summary: A phenomenon's index.
+      description: |-
+        Returns the last complete computation of a phenomenon's index, which is what its map
+        paints. Visible like the phenomenon itself: for a phenomenon the caller cannot see the
+        API answers 404 with the code `phenomenon_not_found`. Before its first computation it
+        answers 404 with the code `index_not_computed`.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhenomenonIndex'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - {}
+        - BearerAuth: []
+  /phenomena/{phenomenonId}/index/history:
+    get:
+      operationId: Phenomena_getPhenomenonIndexHistory
+      summary: A phenomenon's index history.
+      description: |-
+        Lists the saved computations of a phenomenon's index that its map can go back to. Visible
+        like the phenomenon itself: for a phenomenon the caller cannot see the API answers 404 with
+        the code `phenomenon_not_found`. A phenomenon with none answers an empty list.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhenomenonIndexHistory'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - {}
+        - BearerAuth: []
+  /phenomena/{phenomenonId}/index/history-rebuild:
+    get:
+      operationId: Phenomena_getIndexHistoryRebuild
+      summary: The state of a phenomenon's index history rebuild.
+      description: |-
+        Tells whether a phenomenon's index history is up to date with the reports loaded from the
+        past. Loading reports older than the last computation asks for a rebuild of the history
+        from the earliest of their days, at most a year back, which runs in the background, one at
+        a time for each phenomenon. Several loads in a row ask for one rebuild. For a phenomenon the
+        caller cannot see the API answers 404 with the code `phenomenon_not_found`. See
+        ../docs/adr/0032-index-history-rebuild-after-a-bulk-load.md.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexHistoryRebuild'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The access token is missing, invalid or expired.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - Bearer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller's role does not allow this operation, or the operation's own rules forbid it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-minimum-role: analyst
+  /phenomena/{phenomenonId}/index/history/{snapshotId}:
+    get:
+      operationId: Phenomena_getPhenomenonIndexSnapshot
+      summary: A phenomenon's index at a past computation.
+      description: |-
+        Returns one saved computation of a phenomenon's index, as the index was right after it.
+        Visible like the phenomenon itself: for a phenomenon the caller cannot see the API answers
+        404 with the code `phenomenon_not_found`. A snapshot that does not exist, belongs to another
+        phenomenon or is no longer in its history answers 404 with the code
+        `index_snapshot_not_found`.
+      parameters:
+        - name: phenomenonId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PhenomenonId'
+        - name: snapshotId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/IndexSnapshotId'
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhenomenonIndex'
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - {}
+        - BearerAuth: []
   /phenomena/{phenomenonId}/status:
     put:
       operationId: Phenomena_changePhenomenonStatus
@@ -905,6 +1700,9 @@ paths:
         back to draft. Errors:
 
         - 400 `incomplete_weighting_function`: publishing a function with a blank.
+        - 400 `phenomenon_without_category`: publishing a phenomenon that has no category.
+        - 400 `phenomenon_without_index_color_stops`: publishing a phenomenon that has no
+          index color stops.
         - 409 `invalid_status_transition`: any other change of status.
         - 409 `phenomenon_revision_conflict`: `baseRevision` is no longer the latest revision.
       parameters:
@@ -981,6 +1779,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RegionPartition'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - {}
+  /region-partition/reference:
+    get:
+      operationId: Regions_getRegionReference
+      summary: The regions of the current partition, as CSV.
+      description: |-
+        Returns the regions of the latest partition version as a CSV table, one row each, with the
+        columns `regionId`, `name` and `municipalityCode`. It is what a person looks up a
+        region's id in, to fill the `regionId` column of a bulk load of incident reports. Answers
+        404 with the code `partition_not_loaded` before the initial partition is loaded.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            text/csv:
+              schema:
+                type: string
         '404':
           description: The resource does not exist.
           content:
@@ -1171,6 +1994,46 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
       x-minimum-role: admin
+  /subscriptions/unsubscribe:
+    post:
+      operationId: Notifications_unsubscribe
+      summary: Unsubscribe through a mail's link.
+      description: |-
+        Deletes the subscription whose token a notification mail carried. Any caller may, signed in
+        or not: the token is the authorization, and a bearer token, if one is sent, is ignored, so
+        a person who opens the link while signed in, even to another account, unsubscribes the
+        same way. The link in the mail opens a page of the web, which calls this operation with the
+        token from that link; the token goes in the body, so that it stays out of the URLs the API
+        logs. Mail scanners open links on their own, so the page asks before calling it.
+
+        When no subscription has the token, because it was already deleted, the link is wrong, or
+        the token was signed with a secret that has since changed, the API answers 404 with the
+        code `subscription_not_found`.
+      parameters: []
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The resource does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Unsubscription'
+      security:
+        - {}
+        - BearerAuth: []
 security:
   - BearerAuth: []
 components:
@@ -1180,6 +2043,7 @@ components:
       required:
         - id
         - role
+        - locale
         - createdAt
       properties:
         id:
@@ -1203,6 +2067,12 @@ components:
           description: The person's email address, when the identity provider has one.
         role:
           $ref: '#/components/schemas/Role'
+        locale:
+          $ref: '#/components/schemas/Locale'
+          description: |-
+            The language the account's owner prefers. It decides the language of the mail the API
+            sends to the account. New accounts start in the language the person was using when they
+            first signed in, or in Spanish. Only the owner changes it, with `updateMyLocale`.
         createdAt:
           type: string
           format: date-time
@@ -1210,8 +2080,17 @@ components:
       description: |-
         A person known to the API, created the first time they call it with a valid token.
         The profile fields are copied from that token and refreshed when they change. The first
-        name, last name and email can also be edited, with `updateMyProfile` and
-        `updateAccountProfile`.
+        and last name can also be edited, with `updateMyProfile` and `updateAccountProfile`. The
+        email is changed by an admin with `updateAccountProfile`, or by its owner through the
+        identity provider, which confirms the new address first.
+    AccountLocale:
+      type: object
+      required:
+        - locale
+      properties:
+        locale:
+          $ref: '#/components/schemas/Locale'
+      description: The language an account's owner chooses.
     AccountPage:
       type: object
       required:
@@ -1298,74 +2177,78 @@ components:
             A retired characteristic is kept on the reports that already carry it, but new
             reports do not carry it and the weighting function cannot use it.
       description: Yes or no. In the weighting function, yes counts as 1 and no as 0.
-    CategoryCharacteristic:
+    Category:
       type: object
       required:
-        - type
-        - key
-        - label
-        - required
-        - retired
-        - options
+        - id
+        - name
+        - description
+        - createdAt
+        - updatedAt
       properties:
-        type:
-          type: string
-          enum:
-            - category
-        key:
-          $ref: '#/components/schemas/CharacteristicKey'
-        label:
+        id:
+          $ref: '#/components/schemas/CategoryId'
+        name:
           type: string
           minLength: 1
           maxLength: 100
-          description: What a person filing a report sees.
+          pattern: \S
+          description: |-
+            Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
+            the same name. Saved with leading and trailing spaces removed and every run of spaces
+            inside it reduced to one.
         description:
           type: string
           maxLength: 500
-          description: Help shown next to the field when filing a report.
-        required:
-          type: boolean
-          description: Whether a new report must carry a value for it.
-        retired:
-          type: boolean
-          description: |-
-            A retired characteristic is kept on the reports that already carry it, but new
-            reports do not carry it and the weighting function cannot use it.
-        options:
-          type: array
-          items:
-            $ref: '#/components/schemas/CategoryOption'
-          minItems: 1
-          description: The options, in the order they are offered. At least one must not be retired.
-      description: One of a closed list of options. In the weighting function it counts as the chosen option's weight.
-    CategoryOption:
+          description: What the phenomena of the category have in common. May be empty.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      description: A group of phenomena that a map can show together, one layer per phenomenon.
+    CategoryDefinition:
       type: object
       required:
-        - key
-        - label
-        - weight
-        - retired
+        - name
+        - description
       properties:
-        key:
-          $ref: '#/components/schemas/CharacteristicKey'
-        label:
+        name:
           type: string
           minLength: 1
           maxLength: 100
-        weight:
-          type: number
-          format: double
-          description: What the option counts as in the weighting function.
-        retired:
-          type: boolean
-          description: A retired option is kept on existing reports but not offered for new ones.
-      description: One option of a category characteristic.
+          pattern: \S
+          description: |-
+            Unique, ignoring case, accents and repeated spaces: `Violencia` and ` violéncia ` are
+            the same name. Saved with leading and trailing spaces removed and every run of spaces
+            inside it reduced to one.
+        description:
+          type: string
+          maxLength: 500
+          description: What the phenomena of the category have in common. May be empty.
+      description: What an admin defines about a category.
+    CategoryId:
+      type: integer
+      format: int32
+      minimum: 1
+      description: A category's id. Assigned by the API, never changed and never reused.
+    CategoryList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+      description: Every category, by name.
     Characteristic:
       type: object
       oneOf:
         - $ref: '#/components/schemas/NumberCharacteristic'
         - $ref: '#/components/schemas/BooleanCharacteristic'
-        - $ref: '#/components/schemas/CategoryCharacteristic'
+        - $ref: '#/components/schemas/ChoiceCharacteristic'
         - $ref: '#/components/schemas/TextCharacteristic'
         - $ref: '#/components/schemas/DateCharacteristic'
       discriminator:
@@ -1373,7 +2256,7 @@ components:
         mapping:
           number: '#/components/schemas/NumberCharacteristic'
           boolean: '#/components/schemas/BooleanCharacteristic'
-          category: '#/components/schemas/CategoryCharacteristic'
+          choice: '#/components/schemas/ChoiceCharacteristic'
           text: '#/components/schemas/TextCharacteristic'
           date: '#/components/schemas/DateCharacteristic'
       description: |-
@@ -1411,7 +2294,7 @@ components:
       type: string
       pattern: ^[a-z][a-z0-9_]{0,39}$
       description: |-
-        How a characteristic or a category option is referred to by reports and by the
+        How a characteristic or a choice option is referred to by reports and by the
         weighting function. Lowercase letters, digits and underscores, starting with a letter.
         It never changes once saved.
       examples:
@@ -1424,8 +2307,109 @@ components:
         - type: string
       description: |-
         The value a report gives one characteristic, by the characteristic's type: a number for
-        `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
+        `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
         the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
+    ChoiceCharacteristic:
+      type: object
+      required:
+        - type
+        - key
+        - label
+        - required
+        - retired
+        - options
+      properties:
+        type:
+          type: string
+          enum:
+            - choice
+        key:
+          $ref: '#/components/schemas/CharacteristicKey'
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: What a person filing a report sees.
+        description:
+          type: string
+          maxLength: 500
+          description: Help shown next to the field when filing a report.
+        required:
+          type: boolean
+          description: Whether a new report must carry a value for it.
+        retired:
+          type: boolean
+          description: |-
+            A retired characteristic is kept on the reports that already carry it, but new
+            reports do not carry it and the weighting function cannot use it.
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChoiceOption'
+          minItems: 1
+          description: The options, in the order they are offered. At least one must not be retired.
+      description: One of a closed list of options. In the weighting function it counts as the chosen option's weight.
+    ChoiceOption:
+      type: object
+      required:
+        - key
+        - label
+        - weight
+        - retired
+      properties:
+        key:
+          $ref: '#/components/schemas/CharacteristicKey'
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+        weight:
+          type: number
+          format: double
+          description: What the option counts as in the weighting function.
+        retired:
+          type: boolean
+          description: A retired option is kept on existing reports but not offered for new ones.
+      description: One option of a choice characteristic.
+    ComplaintContact:
+      type: object
+      required:
+        - label
+        - phones
+        - emails
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+          description: Who it is, such as `Línea 103` or `Fiscalía del Estado`.
+        phones:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintPhone'
+          maxItems: 5
+          description: Shown as links that call them.
+        emails:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintEmail'
+          maxItems: 5
+          description: Shown as links that write to them.
+      description: |-
+        An institution or a service where a formal complaint about a phenomenon can be made, and how
+        to reach it. It has at least one phone number or email address.
+    ComplaintEmail:
+      type: string
+      maxLength: 254
+      pattern: ^[^\s@]+@[^\s@]+\.[^\s@]+$
+      description: An email address to write to, such as `denuncias@example.org`.
+    ComplaintPhone:
+      type: string
+      pattern: ^\+?[0-9][0-9 ]{1,18}[0-9]$
+      description: |-
+        A phone number to call, as it is dialled: digits and spaces, with an optional leading `+`
+        and country code, such as `073` or `+52 33 3668 2400`. From 3 to 20 characters.
     DateCharacteristic:
       type: object
       required:
@@ -1478,6 +2462,29 @@ components:
           additionalProperties: {}
           description: Optional structured context. Its shape depends on code.
       description: The error shape returned by every failing request.
+    FormalComplaint:
+      type: object
+      required:
+        - message
+        - contacts
+      properties:
+        message:
+          type: string
+          maxLength: 2000
+          description: |-
+            Plain text, such as which authority handles complaints about the phenomenon. Line breaks
+            are kept. Empty: no message.
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComplaintContact'
+          maxItems: 10
+          description: 'In the order they are shown. Empty: no contacts.'
+      description: |-
+        What the person filing an incident report is told before they confirm it: that a report in
+        the atlas does not replace a formal complaint, and where to make one. Written by an admin for
+        each phenomenon, in one language, like its name and description. It does not change the map.
+        See ../docs/adr/0030-formal-complaint.md.
     GeoJson.Geometry:
       anyOf:
         - $ref: '#/components/schemas/GeoJson.Point'
@@ -1675,6 +2682,33 @@ components:
       format: int32
       minimum: 1
       description: An incident report's identifier, assigned by the API. Never changes and is never reused.
+    IncidentReportLoad:
+      type: object
+      required:
+        - id
+        - phenomenonId
+        - reportCount
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/IncidentReportLoadId'
+        phenomenonId:
+          $ref: '#/components/schemas/PhenomenonId'
+        reportCount:
+          type: integer
+          format: int32
+          minimum: 1
+          description: How many incident reports the file added.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the load was accepted.
+      description: 'A bulk load of incident reports that the API accepted: every row of its file was written.'
+    IncidentReportLoadId:
+      type: integer
+      format: int32
+      minimum: 1
+      description: An incident report load's identifier, assigned by the API. Never reused.
     IncidentReportPage:
       type: object
       required:
@@ -1688,6 +2722,115 @@ components:
           type: string
           description: Pass as `cursor` to get the next page. Absent on the last page.
       description: One page of incident reports, most recently filed first.
+    IndexColorStops:
+      type: array
+      items:
+        type: number
+        format: double
+      minItems: 2
+      maxItems: 7
+      description: |-
+        Where a phenomenon's map turns from green to red, as index values. The first stop is
+        painted the greenest and the last the reddest, and the stops between them take evenly
+        spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+        interpolated; an index beyond the first or the last stop takes its colour. Stops are
+        finite and strictly increasing, or strictly decreasing when a higher index is better.
+        From 2 to 7 stops.
+    IndexColorStopsItem:
+      type: array
+      items:
+        type: number
+        format: double
+      minItems: 2
+      maxItems: 7
+      description: |-
+        Where a phenomenon's map turns from green to red, as index values. The first stop is
+        painted the greenest and the last the reddest, and the stops between them take evenly
+        spaced colours of the same fixed ramp, through yellow. Between two stops the colour is
+        interpolated; an index beyond the first or the last stop takes its colour. Stops are
+        finite and strictly increasing, or strictly decreasing when a higher index is better.
+        From 2 to 7 stops.
+    IndexHalfLifeMinutes:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 525600
+      description: |-
+        The half-life of a smoothed index, in minutes: how long it takes an old value to lose half
+        of its weight. From 1 minute to 365 days.
+    IndexHistoryRebuild:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          $ref: '#/components/schemas/IndexHistoryRebuildState'
+        from:
+          type: string
+          format: date
+          description: |-
+            The first day the rebuild covers. Present when `state` is `waiting` or `running`, absent
+            when it is `up_to_date`.
+      description: Whether a phenomenon's index history is up to date with the reports loaded from the past.
+    IndexHistoryRebuildState:
+      type: string
+      enum:
+        - up_to_date
+        - waiting
+        - running
+      description: |-
+        Where a phenomenon's index history stands against the reports loaded from the past:
+        `up_to_date` when nothing is waiting, `waiting` when a rebuild has been asked for and has not
+        started, `running` while it replays.
+    IndexSmoothing:
+      type: object
+      required:
+        - halfLifeMinutes
+        - restValue
+      properties:
+        halfLifeMinutes:
+          $ref: '#/components/schemas/IndexHalfLifeMinutes'
+        restValue:
+          type: number
+          format: double
+          description: The value a region drifts towards while no report is filed in it, such as 0.
+      description: |-
+        How a phenomenon's index forgets old reports. A smoothed recomputation evaluates the
+        weighting function over only the reports filed since the previous one, and gives each
+        region `(1 - k) * new + k * previous`, where `k = 0.5 ^ (t / halfLifeMinutes)` and `t` is
+        the time since the previous computation. So the pace depends on time alone, not on the
+        refresh interval. Where the new value is undefined, such as a mean over no new reports, it
+        is taken as `restValue`, so the region drifts towards it while nothing is reported; where
+        the previous value is undefined, the region takes the new one, and a region with neither
+        stays without index. The index is computed from every report, with nothing kept, the first
+        time, after the partition changes, and after a change to the weighting function or to what
+        it reads of the characteristics.
+    IndexSnapshotId:
+      type: integer
+      format: int32
+      minimum: 1
+      description: An index snapshot's id, assigned by the API. Never changes and is never reused.
+    IndexSnapshotSummary:
+      type: object
+      required:
+        - snapshotId
+        - computedAt
+      properties:
+        snapshotId:
+          $ref: '#/components/schemas/IndexSnapshotId'
+        computedAt:
+          type: string
+          format: date-time
+          description: When the computation started.
+      description: One saved computation of a phenomenon's index, by when it was made.
+    Locale:
+      type: string
+      enum:
+        - es
+        - en
+      description: |-
+        A language the product is available in. It is what the web interface and the mail the API
+        sends to an account use. See ../docs/adr/0025-language-preference-per-account.md.
     Municipality:
       type: object
       required:
@@ -1752,6 +2895,154 @@ components:
         name:
           type: string
           description: The municipality's name as INEGI writes it.
+    MyProfile:
+      type: object
+      required:
+        - firstName
+        - lastName
+      properties:
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The person's first name, as the identity provider keeps it.
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The person's last name, as the identity provider keeps it.
+        email:
+          type: string
+          maxLength: 254
+          format: email
+          description: |-
+            Deprecated, to be removed: leave it out. Accepted when it is the account's current
+            email, ignoring case, so clients that send it back unchanged keep working. Any other
+            address answers 400 `email_change_needs_confirmation` and changes nothing.
+      description: |-
+        The details of their own account that a person can edit here: the first and last name.
+        Their email is changed through the identity provider, which sends a link to the new
+        address and changes it only when that link is followed.
+    Notification:
+      type: object
+      required:
+        - phenomenonId
+        - phenomenonName
+        - snapshotId
+        - computedAt
+        - sentAt
+        - regions
+      properties:
+        phenomenonId:
+          $ref: '#/components/schemas/PhenomenonId'
+        phenomenonName:
+          type: string
+          description: The phenomenon's current name.
+        snapshotId:
+          $ref: '#/components/schemas/IndexSnapshotId'
+          description: |-
+            The computation that was notified. It may no longer be in the phenomenon's index history,
+            which keeps only what its map can show.
+        computedAt:
+          type: string
+          format: date-time
+          description: When that computation started.
+        sentAt:
+          type: string
+          format: date-time
+          description: When the mail was sent.
+        regions:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationRegion'
+          minItems: 1
+          maxItems: 10
+          description: The regions the mail listed, in its order, the worst first. At most 10.
+      description: |-
+        One mail sent to the caller, recorded once the mail server accepted it. A refused mail is not
+        recorded. The text of the mail is not kept.
+    NotificationPage:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        nextCursor:
+          type: string
+          description: Pass as `cursor` to get the next page. Absent on the last page.
+      description: One page of notifications, most recently sent first.
+    NotificationRegion:
+      type: object
+      required:
+        - regionId
+        - previousValue
+        - newValue
+      properties:
+        regionId:
+          $ref: '#/components/schemas/RegionId'
+        previousValue:
+          type: number
+          format: double
+          description: |-
+            The best value the region had within the window: the baseline its new value met the rule
+            against. Always that one, also when the region is notified again; the value it was last
+            notified at only decides whether a mail is sent, not which values it shows.
+        newValue:
+          type: number
+          format: double
+          description: The region's value in the computation that was notified.
+      description: One region listed in a notification.
+    NotificationSettings:
+      type: object
+      required:
+        - threshold
+        - windowMinutes
+      properties:
+        threshold:
+          type: number
+          format: double
+          description: How much the index must worsen, in the units of the index. A finite number greater than 0.
+          exclusiveMinimum: 0
+        windowMinutes:
+          $ref: '#/components/schemas/NotificationWindowMinutes'
+        floorStop:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 6
+          description: |-
+            The position of one of the phenomenon's color stops, counted from 0. When present, a region
+            is notified only when its new value is at or beyond that stop: not below it when the stops
+            increase, not above it when they decrease. So a rise that stays green is not notified.
+            Absent: a worsening is notified at any value.
+      description: |-
+        When the subscribers of a phenomenon are told by mail that a region got worse. See
+        ../docs/adr/0029-index-worsening-notifications.md.
+
+        Worse means towards the last color stop: a higher index when the stops increase, and a lower
+        one when they decrease, as for a phenomenon where a higher index is better. A region worsened
+        in a computation when its new value is worse than the best value it had within the window by
+        at least `threshold`, and is at or beyond the `floorStop` stop when there is one. The best
+        value is the lowest when the stops increase and the highest when they decrease. It is read
+        only from the computations made within the window with the same partition version and the
+        same weighting function as the new one, so a region with nothing to compare with is not
+        notified, and neither is a region with no index.
+
+        A notified region is not notified again for the same worsening: only once it worsens by
+        `threshold` beyond the value it was notified at, or once a whole window has passed and it
+        has still worsened. Only a worsening is notified, never an improvement.
+    NotificationWindowMinutes:
+      type: integer
+      format: int32
+      minimum: 5
+      maximum: 10080
+      description: |-
+        How far back, in minutes, a region's new index is compared to decide whether it worsened.
+        Never shorter than the phenomenon's refresh interval, or there would be nothing to compare
+        with. From 5 minutes to 7 days, which is what the index history keeps whole.
     NumberCharacteristic:
       type: object
       required:
@@ -1893,6 +3184,11 @@ components:
         - description
         - characteristics
         - weightingFunction
+        - refreshIntervalMinutes
+        - indexSmoothing
+        - indexColorStops
+        - notifications
+        - formalComplaint
         - status
         - revision
         - createdAt
@@ -1916,6 +3212,32 @@ components:
           description: The fields every incident report carries, in the order they are shown. Keys are unique.
         weightingFunction:
           $ref: '#/components/schemas/WeightingExpression'
+        categoryId:
+          $ref: '#/components/schemas/CategoryId'
+          description: |-
+            The category the phenomenon belongs to. A draft may have none; a published or archived
+            phenomenon always has one.
+        refreshIntervalMinutes:
+          $ref: '#/components/schemas/RefreshIntervalMinutes'
+          description: A new phenomenon starts with 60.
+        indexSmoothing:
+          anyOf:
+            - $ref: '#/components/schemas/IndexSmoothing'
+            - type: 'null'
+          description: 'Null: the index is not smoothed, and is computed from every report each time. A new phenomenon starts with null.'
+        indexColorStops:
+          anyOf:
+            - $ref: '#/components/schemas/IndexColorStopsItem'
+            - type: 'null'
+          description: 'Null: none yet, which only a draft may have. A new phenomenon starts with null.'
+        notifications:
+          anyOf:
+            - $ref: '#/components/schemas/NotificationSettings'
+            - type: 'null'
+          description: 'Null: nobody is told when a region worsens. A new phenomenon starts with null.'
+        formalComplaint:
+          $ref: '#/components/schemas/FormalComplaint'
+          description: A new phenomenon starts with an empty message and no contacts.
         status:
           $ref: '#/components/schemas/PhenomenonStatus'
         revision:
@@ -1960,7 +3282,46 @@ components:
           description: The fields every incident report carries, in the order they are shown. Keys are unique.
         weightingFunction:
           $ref: '#/components/schemas/WeightingExpression'
-      description: A new definition for an existing phenomenon, replacing the previous one as a whole.
+        categoryId:
+          anyOf:
+            - $ref: '#/components/schemas/CategoryId'
+            - type: 'null'
+          description: |-
+            Omitted: the current category is kept, so a client that does not know this field cannot
+            clear it. `null`: the phenomenon is left without a category, which only a draft may be.
+        refreshIntervalMinutes:
+          $ref: '#/components/schemas/RefreshIntervalMinutes'
+          description: 'Omitted: the current interval is kept, so a client that does not know this field cannot reset it.'
+        indexSmoothing:
+          anyOf:
+            - $ref: '#/components/schemas/IndexSmoothing'
+            - type: 'null'
+          description: 'Omitted: the current smoothing is kept, so a client that does not know this field cannot reset it. Null stops smoothing.'
+        indexColorStops:
+          anyOf:
+            - $ref: '#/components/schemas/IndexColorStops'
+            - type: 'null'
+          description: |-
+            Omitted: the current stops are kept, so a client that does not know this field cannot
+            clear them. `null`: the phenomenon is left without stops, which only a draft may be.
+        notifications:
+          anyOf:
+            - $ref: '#/components/schemas/NotificationSettings'
+            - type: 'null'
+          description: |-
+            Omitted: the current notification settings are kept, so a client that does not know this
+            field cannot clear them. `null`: notifications are turned off, and nobody is told when a
+            region worsens.
+        formalComplaint:
+          $ref: '#/components/schemas/FormalComplaint'
+          description: |-
+            Omitted: the current formal complaint is kept, so a client that does not know this field
+            cannot clear it. To remove it, send an empty message and no contacts.
+      description: |-
+        A new definition for an existing phenomenon. It replaces the previous one as a whole,
+        except that an omitted categoryId, refreshIntervalMinutes, indexSmoothing, indexColorStops,
+        notifications or formalComplaint keeps its current value. A change to nothing but the formal
+        complaint does not recompute the index, and does not restart its history.
     PhenomenonDefinition:
       type: object
       required:
@@ -1985,12 +3346,108 @@ components:
           description: The fields every incident report carries, in the order they are shown. Keys are unique.
         weightingFunction:
           $ref: '#/components/schemas/WeightingExpression'
+        categoryId:
+          $ref: '#/components/schemas/CategoryId'
+          description: |-
+            The category the phenomenon belongs to. A draft may have none; a published or archived
+            phenomenon always has one.
       description: What an admin defines about a phenomenon.
+    PhenomenonDefinitionFields:
+      type: object
+      required:
+        - name
+        - description
+        - characteristics
+        - weightingFunction
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+          description: What the phenomenon is and what its map shows.
+        characteristics:
+          type: array
+          items:
+            $ref: '#/components/schemas/Characteristic'
+          maxItems: 50
+          description: The fields every incident report carries, in the order they are shown. Keys are unique.
+        weightingFunction:
+          $ref: '#/components/schemas/WeightingExpression'
+      description: What an admin defines about a phenomenon, but its category.
     PhenomenonId:
       type: integer
       format: int32
       minimum: 1
       description: A phenomenon's id. Assigned by the API, never changed and never reused.
+    PhenomenonIndex:
+      type: object
+      required:
+        - phenomenonId
+        - computedAt
+        - phenomenonRevision
+        - partitionVersion
+        - regions
+      properties:
+        phenomenonId:
+          $ref: '#/components/schemas/PhenomenonId'
+        computedAt:
+          type: string
+          format: date-time
+          description: When the computation started.
+        phenomenonRevision:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |-
+            The revision of the phenomenon it used. A change to nothing but the formal complaint does
+            not need a new computation, so the phenomenon's `revision` may have moved past it.
+        partitionVersion:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |-
+            The version of the region partition it used. Right after the partition changes it may
+            be older than the current one until the next computation, so a client matches regions
+            by id and treats a current region with no entry as having no index.
+        regions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RegionIndex'
+      description: |-
+        The last complete computation of a phenomenon's index, one value per region of the
+        partition version it used.
+    PhenomenonIndexHistory:
+      type: object
+      required:
+        - since
+        - items
+      properties:
+        since:
+          type: string
+          format: date-time
+          description: |-
+            Where the history starts: the earliest computation from which every later one was made, or
+            rebuilt, under the current partition and the phenomenon's current definition. Without a
+            rebuild, the later of the current partition's `createdAt` and the phenomenon's last change,
+            other than one to its formal complaint alone. So it may be earlier than the phenomenon's
+            `updatedAt`.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/IndexSnapshotSummary'
+          description: Oldest first. The latest computation is also the phenomenon's index.
+      description: |-
+        The saved computations of a phenomenon's index that its map can go back to. Only those made,
+        or rebuilt, under the current region partition and the phenomenon's current definition count,
+        so every one of them is painted on the current regions with the current color stops. Each
+        computation of the last 7 days is kept; before that, the last one of each day in the
+        metropolitan area. A load of reports from the past rebuilds the history from their date (see
+        `getIndexHistoryRebuild`), and what it rebuilds is shown from that date. A change to nothing
+        but the phenomenon's formal complaint does not count as a change of its definition, because it
+        does not change the map.
     PhenomenonList:
       type: object
       required:
@@ -2027,6 +3484,17 @@ components:
         status:
           $ref: '#/components/schemas/PhenomenonStatus'
       description: A change of a phenomenon's status.
+    RefreshIntervalMinutes:
+      type: integer
+      format: int32
+      minimum: 5
+      maximum: 43200
+      description: |-
+        How often, in minutes, the index of a phenomenon is recomputed for every region of the
+        current partition. The index is recomputed at least once per interval; between runs, the
+        map shows the last computed index. A change takes effect from the next run and does not
+        change past values. Public, like the rest of a published definition. From 5 minutes to
+        30 days.
     Region:
       type: object
       required:
@@ -2085,6 +3553,23 @@ components:
       format: int32
       minimum: 1
       description: A region's id. Assigned by the API, never changed and never reused.
+    RegionIndex:
+      type: object
+      required:
+        - regionId
+        - value
+      properties:
+        regionId:
+          $ref: '#/components/schemas/RegionId'
+        value:
+          anyOf:
+            - type: number
+              format: double
+            - type: 'null'
+          description: |-
+            Null: the weighting function is undefined in this region, such as a division by zero
+            or a mean over no values. Not the same as 0.
+      description: One region's value in a phenomenon index.
     RegionPartition:
       type: object
       required:
@@ -2149,6 +3634,66 @@ components:
       description: |-
         What an account may do. Each role includes everything the role before it can do:
         user, then analyst, then admin.
+    Subscription:
+      type: object
+      required:
+        - phenomenonId
+        - phenomenonName
+        - regions
+        - createdAt
+        - updatedAt
+      properties:
+        phenomenonId:
+          $ref: '#/components/schemas/PhenomenonId'
+        phenomenonName:
+          type: string
+          description: The phenomenon's name, so that a subscription can be shown without reading its phenomenon.
+        regions:
+          $ref: '#/components/schemas/SubscriptionRegions'
+        createdAt:
+          type: string
+          format: date-time
+          description: When the account started following the phenomenon.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When its regions were last changed. The same as `createdAt` until then.
+      description: An account following one phenomenon. Only its owner sees it.
+    SubscriptionChange:
+      type: object
+      required:
+        - regions
+      properties:
+        regions:
+          $ref: '#/components/schemas/SubscriptionRegions'
+      description: What an account chooses when it follows a phenomenon.
+    SubscriptionList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Subscription'
+      description: The caller's subscriptions, by phenomenon name.
+    SubscriptionRegionIds:
+      type: array
+      items:
+        $ref: '#/components/schemas/RegionId'
+      minItems: 1
+      description: |-
+        Chosen regions of the current partition, at least one. A region listed twice counts once. A
+        region that a later partition version retires stays in the list and produces nothing.
+    SubscriptionRegions:
+      anyOf:
+        - type: string
+          enum:
+            - all
+        - $ref: '#/components/schemas/SubscriptionRegionIds'
+      description: |-
+        Which regions of a phenomenon a subscription follows: `"all"`, every region, including those
+        a later partition version adds, or a list of region ids.
     TextCharacteristic:
       type: object
       required:
@@ -2189,6 +3734,19 @@ components:
           maximum: 5000
           description: The longest text accepted, in characters.
       description: Free text. Recorded with the report, but not usable in the weighting function.
+    Unsubscription:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: |-
+            Taken from the link as it is. Each subscription has one token, the same in all its mails,
+            valid until the subscription is deleted or the secret that signs it changes.
+      description: The token of the unsubscribe link in a notification mail.
     WeightingAggregate:
       type: object
       required:
@@ -2206,7 +3764,7 @@ components:
           description: The characteristic to aggregate. Required for every function but `count`, which takes none.
       description: |-
         A value computed from the reports located in the region. The characteristic must be a
-        number, yes/no or category characteristic that is not retired.
+        number, yes/no or choice characteristic that is not retired.
     WeightingBlank:
       type: object
       required:

@@ -32,7 +32,9 @@ The set of roles is fixed. Adding, removing or reshaping a role needs a new ADR.
 | Remove an incident report (abuse, personal data) | deny | deny | deny | allow |
 | See draft and archived phenomena | deny | deny | deny | allow |
 | Define a phenomenon: create, change its characteristics and weighting function, publish, archive, delete a draft | deny | deny | deny | allow |
-| Bulk ingestion | deny | deny | allow | allow |
+| List the categories of phenomena | allow | allow | allow | allow |
+| Create, rename, describe and delete categories | deny | deny | deny | allow |
+| Load incident reports in bulk from a CSV file (bulk ingestion) | deny | deny | allow | allow |
 | Read the municipalities and the current region partition | allow | allow | allow | allow |
 | Change the region partition | deny | deny | deny | allow |
 | Read past partition versions and their history | deny | deny | deny | allow |
@@ -40,6 +42,10 @@ The set of roles is fixed. Adding, removing or reshaping a role needs a new ADR.
 | Change an account's role | deny | deny | deny | allow, except their own |
 | Edit one's own account details | deny | allow | allow | allow |
 | Edit another account's details | deny | deny | deny | allow |
+| Choose one's own language, for the interface and the mail | deny | allow | allow | allow |
+| Follow a published phenomenon by mail, with a verified email; see, change and delete one's own subscriptions | deny | allow | allow | allow |
+| See one's own notification history | deny | allow | allow | allow |
+| Unsubscribe through the link in a notification mail | allow, holding the link | allow, holding the link | allow, holding the link | allow, holding the link |
 | Define new roles | deny | deny | deny | deny |
 
 Anything not in this table is denied until it is added here.
@@ -62,6 +68,8 @@ states: once filed, it counts toward the index of its phenomenon.
 - Analysts and admins can read individual reports, without their author. A user can read
   only their own.
 - A report records a region, never an exact location (ADR 0013).
+- Analysts and admins can load many reports at once from a CSV file, all or nothing. Each
+  loaded report is an ordinary one, and its author is the account that loaded it (ADR 0031).
 - Everyone, anonymous visitors included, sees the result of weighting all the reports of a
   phenomenon: its index, which is what the maps show.
 - An admin can remove a report, for abuse or to erase personal data. Removing it is the
@@ -72,4 +80,4 @@ states: once filed, it counts toward the index of its phenomenon.
 - Authorization in the contract and the API: #22
 - Incident reports in the API: #46
 - Computing the phenomenon index from its weighting function: #24
-- The bulk ingestion entry point, restricted to analysts and admins: #25
+- The bulk ingestion entry point, restricted to analysts and admins: #25, #84

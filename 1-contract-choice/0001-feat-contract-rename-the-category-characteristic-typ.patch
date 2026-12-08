@@ -1,0 +1,549 @@
+From f8b32320fb069d0fb79ff2c8b07839bf0aff2685 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 17:28:15 -0600
+Subject: [PATCH] feat(contract)!: rename the category characteristic type to
+ choice
+
+"Category" is about to name the grouping of phenomena. The characteristic
+type that holds one option of a closed list becomes "choice":
+ChoiceCharacteristic, ChoiceOption and the *_choice_* error codes.
+
+Breaking against develop, not against main, which has no phenomena.
+Recorded in ADR 0018, with the glossary updated.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01DX9DAq2zN7Tv5najVALzev
+---
+ contracts/generated/openapi.yaml            | 134 ++++++++++----------
+ contracts/generated/types.d.ts              |  76 +++++------
+ contracts/main.tsp                          |  28 ++--
+ docs/adr/0012-configurable-phenomena.md     |   2 +-
+ docs/adr/0013-incident-reports.md           |   2 +-
+ docs/adr/0018-choice-characteristic-type.md |  83 ++++++++++++
+ docs/domain.md                              |  11 +-
+ 7 files changed, 210 insertions(+), 126 deletions(-)
+ create mode 100644 docs/adr/0018-choice-characteristic-type.md
+
+diff --git a/contracts/generated/openapi.yaml b/contracts/generated/openapi.yaml
+index fa204f2..43d95e2 100644
+--- a/contracts/generated/openapi.yaml
++++ b/contracts/generated/openapi.yaml
+@@ -1299,74 +1299,12 @@ components:
+             A retired characteristic is kept on the reports that already carry it, but new
+             reports do not carry it and the weighting function cannot use it.
+       description: Yes or no. In the weighting function, yes counts as 1 and no as 0.
+-    CategoryCharacteristic:
+-      type: object
+-      required:
+-        - type
+-        - key
+-        - label
+-        - required
+-        - retired
+-        - options
+-      properties:
+-        type:
+-          type: string
+-          enum:
+-            - category
+-        key:
+-          $ref: '#/components/schemas/CharacteristicKey'
+-        label:
+-          type: string
+-          minLength: 1
+-          maxLength: 100
+-          description: What a person filing a report sees.
+-        description:
+-          type: string
+-          maxLength: 500
+-          description: Help shown next to the field when filing a report.
+-        required:
+-          type: boolean
+-          description: Whether a new report must carry a value for it.
+-        retired:
+-          type: boolean
+-          description: |-
+-            A retired characteristic is kept on the reports that already carry it, but new
+-            reports do not carry it and the weighting function cannot use it.
+-        options:
+-          type: array
+-          items:
+-            $ref: '#/components/schemas/CategoryOption'
+-          minItems: 1
+-          description: The options, in the order they are offered. At least one must not be retired.
+-      description: One of a closed list of options. In the weighting function it counts as the chosen option's weight.
+-    CategoryOption:
+-      type: object
+-      required:
+-        - key
+-        - label
+-        - weight
+-        - retired
+-      properties:
+-        key:
+-          $ref: '#/components/schemas/CharacteristicKey'
+-        label:
+-          type: string
+-          minLength: 1
+-          maxLength: 100
+-        weight:
+-          type: number
+-          format: double
+-          description: What the option counts as in the weighting function.
+-        retired:
+-          type: boolean
+-          description: A retired option is kept on existing reports but not offered for new ones.
+-      description: One option of a category characteristic.
+     Characteristic:
+       type: object
+       oneOf:
+         - $ref: '#/components/schemas/NumberCharacteristic'
+         - $ref: '#/components/schemas/BooleanCharacteristic'
+-        - $ref: '#/components/schemas/CategoryCharacteristic'
++        - $ref: '#/components/schemas/ChoiceCharacteristic'
+         - $ref: '#/components/schemas/TextCharacteristic'
+         - $ref: '#/components/schemas/DateCharacteristic'
+       discriminator:
+@@ -1374,7 +1312,7 @@ components:
+         mapping:
+           number: '#/components/schemas/NumberCharacteristic'
+           boolean: '#/components/schemas/BooleanCharacteristic'
+-          category: '#/components/schemas/CategoryCharacteristic'
++          choice: '#/components/schemas/ChoiceCharacteristic'
+           text: '#/components/schemas/TextCharacteristic'
+           date: '#/components/schemas/DateCharacteristic'
+       description: |-
+@@ -1412,7 +1350,7 @@ components:
+       type: string
+       pattern: ^[a-z][a-z0-9_]{0,39}$
+       description: |-
+-        How a characteristic or a category option is referred to by reports and by the
++        How a characteristic or a choice option is referred to by reports and by the
+         weighting function. Lowercase letters, digits and underscores, starting with a letter.
+         It never changes once saved.
+       examples:
+@@ -1425,8 +1363,70 @@ components:
+         - type: string
+       description: |-
+         The value a report gives one characteristic, by the characteristic's type: a number for
+-        `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
++        `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
+         the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
++    ChoiceCharacteristic:
++      type: object
++      required:
++        - type
++        - key
++        - label
++        - required
++        - retired
++        - options
++      properties:
++        type:
++          type: string
++          enum:
++            - choice
++        key:
++          $ref: '#/components/schemas/CharacteristicKey'
++        label:
++          type: string
++          minLength: 1
++          maxLength: 100
++          description: What a person filing a report sees.
++        description:
++          type: string
++          maxLength: 500
++          description: Help shown next to the field when filing a report.
++        required:
++          type: boolean
++          description: Whether a new report must carry a value for it.
++        retired:
++          type: boolean
++          description: |-
++            A retired characteristic is kept on the reports that already carry it, but new
++            reports do not carry it and the weighting function cannot use it.
++        options:
++          type: array
++          items:
++            $ref: '#/components/schemas/ChoiceOption'
++          minItems: 1
++          description: The options, in the order they are offered. At least one must not be retired.
++      description: One of a closed list of options. In the weighting function it counts as the chosen option's weight.
++    ChoiceOption:
++      type: object
++      required:
++        - key
++        - label
++        - weight
++        - retired
++      properties:
++        key:
++          $ref: '#/components/schemas/CharacteristicKey'
++        label:
++          type: string
++          minLength: 1
++          maxLength: 100
++        weight:
++          type: number
++          format: double
++          description: What the option counts as in the weighting function.
++        retired:
++          type: boolean
++          description: A retired option is kept on existing reports but not offered for new ones.
++      description: One option of a choice characteristic.
+     DateCharacteristic:
+       type: object
+       required:
+@@ -2227,7 +2227,7 @@ components:
+           description: The characteristic to aggregate. Required for every function but `count`, which takes none.
+       description: |-
+         A value computed from the reports located in the region. The characteristic must be a
+-        number, yes/no or category characteristic that is not retired.
++        number, yes/no or choice characteristic that is not retired.
+     WeightingBlank:
+       type: object
+       required:
+diff --git a/contracts/generated/types.d.ts b/contracts/generated/types.d.ts
+index ae8770f..19f580c 100644
+--- a/contracts/generated/types.d.ts
++++ b/contracts/generated/types.d.ts
+@@ -496,45 +496,11 @@ export interface components {
+              */
+             retired: boolean;
+         };
+-        /** @description One of a closed list of options. In the weighting function it counts as the chosen option's weight. */
+-        CategoryCharacteristic: {
+-            /**
+-             * @description discriminator enum property added by openapi-typescript
+-             * @enum {string}
+-             */
+-            type: "category";
+-            key: components["schemas"]["CharacteristicKey"];
+-            /** @description What a person filing a report sees. */
+-            label: string;
+-            /** @description Help shown next to the field when filing a report. */
+-            description?: string;
+-            /** @description Whether a new report must carry a value for it. */
+-            required: boolean;
+-            /**
+-             * @description A retired characteristic is kept on the reports that already carry it, but new
+-             *     reports do not carry it and the weighting function cannot use it.
+-             */
+-            retired: boolean;
+-            /** @description The options, in the order they are offered. At least one must not be retired. */
+-            options: components["schemas"]["CategoryOption"][];
+-        };
+-        /** @description One option of a category characteristic. */
+-        CategoryOption: {
+-            key: components["schemas"]["CharacteristicKey"];
+-            label: string;
+-            /**
+-             * Format: double
+-             * @description What the option counts as in the weighting function.
+-             */
+-            weight: number;
+-            /** @description A retired option is kept on existing reports but not offered for new ones. */
+-            retired: boolean;
+-        };
+         /**
+          * @description One field that every incident report of a phenomenon carries. Its key and its type
+          *     never change once saved.
+          */
+-        Characteristic: components["schemas"]["NumberCharacteristic"] | components["schemas"]["BooleanCharacteristic"] | components["schemas"]["CategoryCharacteristic"] | components["schemas"]["TextCharacteristic"] | components["schemas"]["DateCharacteristic"];
++        Characteristic: components["schemas"]["NumberCharacteristic"] | components["schemas"]["BooleanCharacteristic"] | components["schemas"]["ChoiceCharacteristic"] | components["schemas"]["TextCharacteristic"] | components["schemas"]["DateCharacteristic"];
+         /** @description What every characteristic has, whatever its type. */
+         CharacteristicFields: {
+             key: components["schemas"]["CharacteristicKey"];
+@@ -551,7 +517,7 @@ export interface components {
+             retired: boolean;
+         };
+         /**
+-         * @description How a characteristic or a category option is referred to by reports and by the
++         * @description How a characteristic or a choice option is referred to by reports and by the
+          *     weighting function. Lowercase letters, digits and underscores, starting with a letter.
+          *     It never changes once saved.
+          * @example victims
+@@ -559,10 +525,44 @@ export interface components {
+         CharacteristicKey: string;
+         /**
+          * @description The value a report gives one characteristic, by the characteristic's type: a number for
+-         *     `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
++         *     `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
+          *     the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
+          */
+         CharacteristicValue: number | boolean | string;
++        /** @description One of a closed list of options. In the weighting function it counts as the chosen option's weight. */
++        ChoiceCharacteristic: {
++            /**
++             * @description discriminator enum property added by openapi-typescript
++             * @enum {string}
++             */
++            type: "choice";
++            key: components["schemas"]["CharacteristicKey"];
++            /** @description What a person filing a report sees. */
++            label: string;
++            /** @description Help shown next to the field when filing a report. */
++            description?: string;
++            /** @description Whether a new report must carry a value for it. */
++            required: boolean;
++            /**
++             * @description A retired characteristic is kept on the reports that already carry it, but new
++             *     reports do not carry it and the weighting function cannot use it.
++             */
++            retired: boolean;
++            /** @description The options, in the order they are offered. At least one must not be retired. */
++            options: components["schemas"]["ChoiceOption"][];
++        };
++        /** @description One option of a choice characteristic. */
++        ChoiceOption: {
++            key: components["schemas"]["CharacteristicKey"];
++            label: string;
++            /**
++             * Format: double
++             * @description What the option counts as in the weighting function.
++             */
++            weight: number;
++            /** @description A retired option is kept on existing reports but not offered for new ones. */
++            retired: boolean;
++        };
+         /** @description A calendar date. Recorded with the report, but not usable in the weighting function. */
+         DateCharacteristic: {
+             /**
+@@ -979,7 +979,7 @@ export interface components {
+         };
+         /**
+          * @description A value computed from the reports located in the region. The characteristic must be a
+-         *     number, yes/no or category characteristic that is not retired.
++         *     number, yes/no or choice characteristic that is not retired.
+          */
+         WeightingAggregate: {
+             /**
+diff --git a/contracts/main.tsp b/contracts/main.tsp
+index b53d92d..062d144 100644
+--- a/contracts/main.tsp
++++ b/contracts/main.tsp
+@@ -448,7 +448,7 @@ enum PhenomenonStatus {
+ }
+ 
+ @doc("""
+-  How a characteristic or a category option is referred to by reports and by the
++  How a characteristic or a choice option is referred to by reports and by the
+   weighting function. Lowercase letters, digits and underscores, starting with a letter.
+   It never changes once saved.
+   """)
+@@ -505,17 +505,17 @@ model BooleanCharacteristic {
+ }
+ 
+ @doc("One of a closed list of options. In the weighting function it counts as the chosen option's weight.")
+-model CategoryCharacteristic {
+-  type: "category";
++model ChoiceCharacteristic {
++  type: "choice";
+   ...CharacteristicFields;
+ 
+   @doc("The options, in the order they are offered. At least one must not be retired.")
+   @minItems(1)
+-  options: CategoryOption[];
++  options: ChoiceOption[];
+ }
+ 
+-@doc("One option of a category characteristic.")
+-model CategoryOption {
++@doc("One option of a choice characteristic.")
++model ChoiceOption {
+   key: CharacteristicKey;
+ 
+   @minLength(1)
+@@ -554,7 +554,7 @@ model DateCharacteristic {
+ union Characteristic {
+   number: NumberCharacteristic,
+   boolean: BooleanCharacteristic,
+-  category: CategoryCharacteristic,
++  choice: ChoiceCharacteristic,
+   text: TextCharacteristic,
+   date: DateCharacteristic,
+ }
+@@ -587,7 +587,7 @@ enum AggregateFunction {
+ 
+ @doc("""
+   A value computed from the reports located in the region. The characteristic must be a
+-  number, yes/no or category characteristic that is not retired.
++  number, yes/no or choice characteristic that is not retired.
+   """)
+ model WeightingAggregate {
+   kind: "aggregate";
+@@ -707,11 +707,11 @@ model PhenomenonStatusChange {
+   `/characteristics/2/options/0` or `/weightingFunction/left/right`:
+   
+   - `duplicate_characteristic_key`: two characteristics share a key.
+-  - `duplicate_category_option_key`: two options of one category share a key.
+-  - `category_without_options`: every option of a category is retired.
++  - `duplicate_choice_option_key`: two options of one choice characteristic share a key.
++  - `choice_without_options`: every option of a choice characteristic is retired.
+   - `invalid_number_range`: `minimum` is greater than `maximum`.
+   - `characteristic_removed`: a saved characteristic is missing. Retire it instead.
+-  - `category_option_removed`: a saved option is missing. Retire it instead.
++  - `choice_option_removed`: a saved option is missing. Retire it instead.
+   - `characteristic_type_changed`: a saved characteristic has a different type.
+   - `unknown_characteristic`: the function refers to a key no characteristic has.
+   - `characteristic_retired`: the function uses a retired characteristic.
+@@ -844,7 +844,7 @@ scalar IncidentReportId extends int32;
+ 
+ @doc("""
+   The value a report gives one characteristic, by the characteristic's type: a number for
+-  `number`, `true` or `false` for `boolean`, the key of an active option for `category`,
++  `number`, `true` or `false` for `boolean`, the key of an active option for `choice`,
+   the text itself for `text`, and a `YYYY-MM-DD` date for `date`.
+   """)
+ union CharacteristicValue {
+@@ -916,8 +916,8 @@ model IncidentReportPage {
+     whole number has decimals, a text is empty, or a date is not a valid `YYYY-MM-DD`.
+   - `number_out_of_range`: a number is below the minimum or above the maximum.
+   - `text_too_long`: a text is longer than the characteristic's maximum length.
+-  - `unknown_category_option`: no option of the category has that key.
+-  - `category_option_retired`: the option is retired and takes no new reports.
++  - `unknown_choice_option`: no option of the choice characteristic has that key.
++  - `choice_option_retired`: the option is retired and takes no new reports.
+   """)
+ namespace IncidentReports {
+   @doc("""
+diff --git a/docs/adr/0012-configurable-phenomena.md b/docs/adr/0012-configurable-phenomena.md
+index 9b01eb0..f2a504e 100644
+--- a/docs/adr/0012-configurable-phenomena.md
++++ b/docs/adr/0012-configurable-phenomena.md
+@@ -1,6 +1,6 @@
+ # 0012 - Phenomena are defined by admins: their characteristics and weighting function are data
+ 
+-- Status: accepted, amended by `0015-phenomenon-refresh-interval.md` and `0016-phenomenon-index-computation.md`
++- Status: accepted, amended by `0015-phenomenon-refresh-interval.md`, `0016-phenomenon-index-computation.md` and `0018-choice-characteristic-type.md`
+ - Date: 2026-11-15
+ 
+ ## Context
+diff --git a/docs/adr/0013-incident-reports.md b/docs/adr/0013-incident-reports.md
+index 864d39b..c4e7f6f 100644
+--- a/docs/adr/0013-incident-reports.md
++++ b/docs/adr/0013-incident-reports.md
+@@ -1,6 +1,6 @@
+ # 0013 - Incident reports record a region and a date, never a point or a time
+ 
+-- Status: accepted, amended by `0016-phenomenon-index-computation.md`
++- Status: accepted, amended by `0016-phenomenon-index-computation.md` and `0018-choice-characteristic-type.md`
+ - Date: 2026-11-16
+ 
+ ## Context
+diff --git a/docs/adr/0018-choice-characteristic-type.md b/docs/adr/0018-choice-characteristic-type.md
+new file mode 100644
+index 0000000..095d544
+--- /dev/null
++++ b/docs/adr/0018-choice-characteristic-type.md
+@@ -0,0 +1,83 @@
++# 0018 - The category characteristic type is renamed to choice
++
++- Status: accepted
++- Date: 2026-11-26
++- Amends: `0012-configurable-phenomena.md`, `0013-incident-reports.md`
++
++## Context
++
++Phenomena are about to be grouped into categories, so that a map can show every
++phenomenon of one category as a layer of the same view (ADR 0019). "Category" is the
++natural name for that grouping, and the one the team already uses for it.
++
++The contract already uses the word for something else: a characteristic of `type:
++"category"`, with "category options", whose value is one option of a closed list (ADR
++0012). Keeping both meanings would put two unrelated things under one name in the
++contract, the database, both clients and conversation, which is what `domain.md` exists to
++prevent. One of them has to be renamed, and the characteristic type is the one with the
++less precise name: what it holds is a choice among options, not a category.
++
++`AGENTS.md` and `docs/release.md` require expand/contract for a rename, because pinned
++mobile clients outlive a release. That rule protects clients of a released contract. This
++one has none:
++
++- the only stable release is 0.0.0, which has no phenomena; the `category` type exists only
++  on `develop`, in 0.1.0 prereleases;
++- no mobile client exists yet;
++- the API and the web, the only consumers, are migrated in the same sprint, before the next
++  release.
++
++Expand/contract here would ship both names in the first release that has phenomena, and
++keep the old one until a contract phase that nothing needs.
++
++## Decision
++
++**The characteristic type is renamed from `category` to `choice`, in one step.**
++
++| Before | After |
++|---|---|
++| `type: "category"` | `type: "choice"` |
++| `CategoryCharacteristic` | `ChoiceCharacteristic` |
++| `CategoryOption` | `ChoiceOption` |
++| `duplicate_category_option_key` | `duplicate_choice_option_key` |
++| `category_without_options` | `choice_without_options` |
++| `category_option_removed` | `choice_option_removed` |
++| `unknown_category_option` | `unknown_choice_option` |
++| `category_option_retired` | `choice_option_retired` |
++
++Nothing else about the type changes: its options, weights, retiring rules and value in the
++weighting function are those of ADR 0012.
++
++**It ships as its own contract pull request**, before any of the categories work, so that
++the API and the web can adopt the rename on its own and the categories change is reviewed
++without it.
++
++**That pull request is merged by bypassing the `contract` check on `develop`.** Against
++`develop` the rename is breaking, and the check is right to say so. Against `main`, which is
++what clients are pinned to, `oasdiff` reports no breaking change, because `main` has no
++phenomena. The bypass is recorded here so that it is not a precedent: it is justified only
++because the renamed shape was never released.
++
++**The API migrates saved definitions.** Every characteristic stored with `type: "category"`
++is rewritten to `"choice"`. Incident reports are not touched: they store the key of the
++chosen option, which does not change.
++
++**"Category" from now on names only the grouping of phenomena.**
++
++## Consequences
++
++Good:
++
++- One word, one meaning, as `domain.md` requires.
++- No release ever carries both names.
++- Reports, and therefore every index already computed, are unaffected.
++
++Bad, and accepted deliberately:
++
++- `develop` breaks for any client pinned to a 0.1.0 prerelease from before this change,
++  until it moves to the new one. The API and the web must adopt the rename in the same
++  sprint, and nothing on `develop` can be released before they do.
++- The `contract` check is bypassed once. A bypass is the escape hatch `AGENTS.md`
++  describes, and using it weakens the rule that it is not a normal route.
++- ADR 0012 and ADR 0013 still say "category" for the characteristic type. They are
++  immutable; read "choice" wherever they do.
+diff --git a/docs/domain.md b/docs/domain.md
+index f8a9806..ee71731 100644
+--- a/docs/domain.md
++++ b/docs/domain.md
+@@ -46,13 +46,14 @@ the weighting function.
+ ### Characteristic type
+ 
+ What kind of value a characteristic holds: a **number** (optionally whole, within a range,
+-with a unit), **yes/no**, a **category**, free **text**, or a **date**. Number, yes/no and
+-category characteristics can be used by the weighting function; text and date
+-characteristics are only recorded.
++with a unit), **yes/no**, a **choice** among a closed list of options, free **text**, or a
++**date**. Number, yes/no and choice characteristics can be used by the weighting function;
++text and date characteristics are only recorded. A choice characteristic was called a
++category characteristic until ADR 0018; "category" is not a characteristic type.
+ 
+-### Category option
++### Choice option
+ 
+-One of the closed list of values of a category characteristic. It has a key, a label and a
++One of the closed list of values of a choice characteristic. It has a key, a label and a
+ numeric weight, which is what the option counts as in the weighting function. Like a
+ characteristic, it is retired rather than removed.
+ 
+-- 
+2.43.0
+
