@@ -185,8 +185,10 @@ the threshold, than the best value it had within the window, and is at or beyond
 there is one. The best value is read only from the snapshots computed with the same partition
 version and the same weighting function as the new one, whatever the phenomenon's revision, so
 a rename does not stop notifications and an index started again from every report is not
-compared with the one before. A region with no index, or with nothing to compare with in the
-window, has not worsened. Only a worsening is notified; an improvement is not. See ADR 0029.
+compared with the one before. The last comparable snapshot before the new one also counts when
+it is at most one refresh interval older than the window, since a computation never finishes
+exactly on schedule. A region with no index, or with nothing to compare with, has not worsened.
+Only a worsening is notified; an improvement is not. See ADR 0029 and ADR 0034.
 
 ### Index alert
 
