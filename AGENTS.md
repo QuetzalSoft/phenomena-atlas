@@ -40,6 +40,7 @@ above must mean the same thing for everyone.
 |---|---|---|
 | The system | this file, `docs/` | True even if a component were deleted |
 | One component | `api/AGENTS.md`, `web/AGENTS.md` | Dies with that component |
+| The system as a whole, tested | `system-tests/` | End-to-end through every component; see its README |
 
 If you are about to write a stack detail, a build command or a directory listing here,
 it belongs in the component's own `AGENTS.md` instead.

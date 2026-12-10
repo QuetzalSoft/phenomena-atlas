@@ -1,0 +1,93 @@
+# The system tests: the whole of Phenomena Atlas, the web and the API from their own
+# repositories on the given branch, against PostGIS, Keycloak and Mailpit, driven through a
+# browser (system-tests/). They are the acceptance level of the Master Test Plan.
+#
+# Not a required check: a failure here can come from a component's branch as much as from this
+# repository, and should not block a contract change it did not cause. The daily run catches
+# what the components' own pull requests change.
+
+name: System tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  schedule:
+    # Every day at 07:00 UTC, 01:00 in Guadalajara.
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      components_ref:
+        description: Branch of the API and web repositories to test
+        default: develop
+
+permissions:
+  contents: read
+  # The API and the web install the contract package from GitHub Packages.
+  packages: read
+
+concurrency:
+  group: system-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  system-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # main tests main; everything else tests develop, unless a manual run says otherwise.
+      COMPONENTS_REF: ${{ inputs.components_ref || (github.ref == 'refs/heads/main' && 'main') || 'develop' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check out the API
+        uses: actions/checkout@v5
+        with:
+          repository: QuetzalSoft/phenomena-atlas-api
+          ref: ${{ env.COMPONENTS_REF }}
+          path: api
+
+      - name: Check out the web
+        uses: actions/checkout@v5
+        with:
+          repository: QuetzalSoft/phenomena-atlas-web
+          ref: ${{ env.COMPONENTS_REF }}
+          path: web
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: system-tests/.node-version
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (cd api && bun install --frozen-lockfile)
+          (cd web && bun install --frozen-lockfile)
+          (cd system-tests && bun install --frozen-lockfile)
+
+      - name: Typecheck the system tests
+        working-directory: system-tests
+        run: bun run typecheck
+
+      - name: Install Chromium
+        working-directory: system-tests
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run the system tests
+        working-directory: system-tests
+        run: bun run test
+
+      - name: Upload the report and traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-tests-report
+          path: |
+            system-tests/playwright-report/
+            system-tests/test-results/
+          retention-days: 30
