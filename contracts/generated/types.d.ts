@@ -3224,6 +3224,15 @@ export interface operations {
                     "text/csv": string;
                 };
             };
+            /** @description The request does not match the contract. `details` lists what was wrong. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description The access token is missing, invalid or expired. */
             401: {
                 headers: {
