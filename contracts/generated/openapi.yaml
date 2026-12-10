@@ -1328,6 +1328,12 @@ paths:
             text/csv:
               schema:
                 type: string
+        '400':
+          description: The request does not match the contract. `details` lists what was wrong.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           description: The access token is missing, invalid or expired.
           headers:

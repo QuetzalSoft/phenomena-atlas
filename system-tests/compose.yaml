@@ -1,0 +1,54 @@
+# The services the API needs, on the images of api/compose.yaml, on ports of their own so the
+# system tests run beside a development stack. Started and stopped by scripts/start-api.sh and
+# the global teardown; nothing is kept between runs.
+name: phenomena-atlas-system-tests
+
+services:
+  database:
+    image: postgis/postgis:18-3.6
+    # PostGIS only publishes amd64 images. On Apple silicon Docker runs this one emulated.
+    platform: linux/amd64
+    environment:
+      POSTGRES_USER: phenomena
+      POSTGRES_PASSWORD: phenomena
+      POSTGRES_DB: phenomena_atlas
+    # Hides the image's init scripts, as api/compose.yaml does: the migrations install PostGIS.
+    tmpfs:
+      - /docker-entrypoint-initdb.d
+    ports:
+      - "5532:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "phenomena", "-d", "phenomena_atlas"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8290:8080"
+    volumes:
+      # Written by scripts/realm.ts from api/keycloak/phenomena-atlas-realm.json.
+      - ./.generated/phenomena-atlas-realm.json:/opt/keycloak/data/import/phenomena-atlas-realm.json:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q 200"
+      interval: 2s
+      timeout: 5s
+      retries: 90
+
+  # Keycloak reaches it as `mailpit`, the realm's default SMTP host; the API through the host.
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    ports:
+      - "1225:1025"
+      - "8225:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

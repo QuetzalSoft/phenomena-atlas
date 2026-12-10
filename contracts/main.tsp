@@ -1593,6 +1593,7 @@ namespace IncidentReports {
         @header contentType: "text/csv";
         @body template: string;
       }
+    | BadRequestError
     | UnauthorizedError
     | ForbiddenError
     | NotFoundError;
