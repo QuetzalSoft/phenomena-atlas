@@ -1,6 +1,6 @@
 # 0029 - Subscribers are told by mail when a phenomenon's index worsens in a region
 
-- Status: accepted
+- Status: accepted, amended by `0034-the-previous-computation-is-always-a-baseline.md`
 - Date: 2026-12-04
 - Amends: `0012-configurable-phenomena.md`, `0023-index-history.md`
 
